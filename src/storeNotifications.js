@@ -2,8 +2,9 @@ import { updateNavBar } from './navigationBar.js';
 import { showAnimation, hideAnimation, baseAPI, getIdToken, triggerNotificationBanner } from './utils.js';
 import { appState } from './stateManager.js';
 
-const converter = new showdown.Converter();
-const newsletterCategories = ["newsletter", "eNewsletter", "anniversaryNewsletter"];
+const converter = new showdown.Converter({ simpleLineBreaks: true });
+const emailTemplateFormats = new Set(["html", "markdown"]);
+const legacyHtmlEmailTemplateCategories = new Set(["newsletter", "eNewsletter", "anniversaryNewsletter"]);
 const langArray = ["english", "spanish"];
 let conceptsOptionsStr = "";
 let concepts = null;
@@ -14,6 +15,18 @@ const escapeHtml = (value = "") => String(value)
   .replaceAll(">", "&gt;")
   .replaceAll('"', "&quot;")
   .replaceAll("'", "&#039;");
+
+export const getEmailTemplateFormatFromInput = () => {
+  const format = document.querySelector('input[name="emailTemplateFormat"]:checked')?.value;
+  return emailTemplateFormats.has(format) ? format : "markdown";
+};
+
+const getEmailTemplateFormatFromSchemaData = (schemaData = {}) => {
+  if (emailTemplateFormats.has(schemaData?.emailTemplateFormat)) {
+    return schemaData.emailTemplateFormat;
+  }
+  return legacyHtmlEmailTemplateCategories.has(schemaData?.category) ? "html" : "markdown";
+};
 
 export const editNotificationSchema = async () => {
   const notificationData = appState.getState().notification || {};
@@ -93,6 +106,7 @@ const getDryRunHtlmStr = () => `
 export const getSchemaHtmlStr = (schemaData = null, isReadOnly = false) => {
   const readonlyCheck = isReadOnly ? "disabled" : "";
   const usesRawSql = Boolean(schemaData?.rawSql);
+  const emailTemplateFormat = getEmailTemplateFormatFromSchemaData(schemaData);
   let conditionHtmlStrAll = "";
   let index = 0;
 
@@ -152,7 +166,7 @@ export const getSchemaHtmlStr = (schemaData = null, isReadOnly = false) => {
         <input type="checkbox" disabled name="notification-checkbox" data-type="push" id="pushNotificationCheckBox" ${schemaData?.notificationType?.includes("push")? "checked": ""} style="height: 25px;">&nbsp;<label for="pushNotificationCheckBox">Push Notification</label>
     </div>
 
-    <div id="emailDiv">${schemaData?.email ? getEmailDivHtml(schemaData.email, isReadOnly, true) : "" }</div>
+    <div id="emailDiv">${schemaData?.email ? getEmailDivHtml(schemaData.email, emailTemplateFormat, isReadOnly, true) : "" }</div>
     <div id="smsDiv">${schemaData?.sms ? getSmsDivHtml(schemaData.sms, isReadOnly, true) : "" }</div>
     <div id="pushDiv">${schemaData?.push?.subject ? getPushDivHtml(schemaData) : "" }</div>
     <div class="row mb-3">
@@ -262,6 +276,7 @@ const handleFormSubmit = () => {
     schema["attempt"] = document.getElementById("attempt").value.trim();
     schema["description"] = document.getElementById("description").value.trim();
     schema["category"] = document.getElementById("category").value.trim();
+    schema["emailTemplateFormat"] = getEmailTemplateFormatFromInput();
     schema["notificationType"] = Array.from(document.getElementsByName("notification-checkbox"))
       .filter((checkbox) => checkbox.checked)
       .map((checkbox) => checkbox.dataset.targetType);
@@ -300,26 +315,40 @@ const handleFormSubmit = () => {
     const emailInputDivList = document.querySelectorAll("#emailDiv div[data-email-lang]");
     if (emailInputDivList.length > 0) {
       schema["email"] = {};
-      emailInputDivList.forEach((emailInputDiv) => {
+      for (const emailInputDiv of emailInputDivList) {
         const lang = emailInputDiv.dataset.emailLang;
-        schema["email"][lang] = {};
-        schema["email"][lang]["subject"] = emailInputDiv.querySelector(`#${lang}EmailSubject`).value;
-        if (newsletterCategories.includes(schema["category"])) {
-          schema["email"][lang]["body"] = emailInputDiv.querySelector(`#${lang}EmailBody`).value;
-        } else {
-          schema["email"][lang]["body"] = emailInputDiv.querySelector(`#${lang}EmailBody`).value.replace(/\n/g, "<br/>");
+        const emailSubjectInput = emailInputDiv.querySelector(`#${lang}EmailSubject`);
+        const emailBodyInput = emailInputDiv.querySelector(`#${lang}EmailBody`);
+        if (!emailSubjectInput.value.trim()) {
+          triggerNotificationBanner(`${getStringWithCap(lang)} email subject cannot be empty.`, "warning");
+          emailSubjectInput.focus();
+          return;
         }
-      });
+        if (!emailBodyInput.value.trim()) {
+          triggerNotificationBanner(`${getStringWithCap(lang)} email body cannot be empty.`, "warning");
+          emailBodyInput.focus();
+          return;
+        }
+        schema["email"][lang] = {};
+        schema["email"][lang]["subject"] = emailSubjectInput.value.trim();
+        schema["email"][lang]["body"] = emailBodyInput.value;
+      }
     }
 
     const smsInputDivList = document.querySelectorAll("#smsDiv div[data-sms-lang]");
     if (smsInputDivList.length > 0) {
       schema["sms"] = {};
-      smsInputDivList.forEach((smsInputDiv) => {
+      for (const smsInputDiv of smsInputDivList) {
         const lang = smsInputDiv.dataset.smsLang;
+        const smsBodyInput = smsInputDiv.querySelector(`#${lang}SmsBody`);
+        if (!smsBodyInput.value.trim()) {
+          triggerNotificationBanner(`${getStringWithCap(lang)} SMS body cannot be empty.`, "warning");
+          smsBodyInput.focus();
+          return;
+        }
         schema["sms"][lang] = {};
-        schema["sms"][lang]["body"] = smsInputDiv.querySelector(`#${lang}SmsBody`).value;
-      });
+        schema["sms"][lang]["body"] = smsBodyInput.value.trim();
+      }
     }
 
     const pushSubjectEle = document.getElementById("pushSubject");
@@ -511,17 +540,18 @@ const getEmailInputHtmlStr = (lang, emailLangData, isReadOnly) => {
         </div>
         <div class="row" data-email-body="${lang}">
             <label class="col-form-label col-md-3" for="${lang}EmailBody">${langStrWithCap} Body</label>
-            <textarea rows="5" class="col-md-4"  id="${lang}EmailBody" placeholder="${langStrWithCap} Email Content" ${readonlyCheck}>${emailLangData?.body ?? ""}</textarea>
+            <textarea required rows="5" class="col-md-4"  id="${lang}EmailBody" placeholder="${langStrWithCap} Email Content" ${readonlyCheck}>${emailLangData?.body ?? ""}</textarea>
             <div class="col-md-4" id="${lang}EmailBodyPreview"></div>
         </div>
     </div>`;
 };
 
-const getEmailDivHtml = (emailData = null, isReadOnly = false, isInitialRun = false) => {
+const getEmailDivHtml = (emailData = null, templateFormat = "markdown", isReadOnly = false, isInitialRun = false) => {
   if (isInitialRun && !emailData) return "";
   if (!emailData) emailData = { english: {} };
 
   const readonlyCheck = isReadOnly ? "disabled" : "";
+  const emailTemplateFormat = emailTemplateFormats.has(templateFormat) ? templateFormat : "markdown";
   return `
     <div class="row">
         <div class="col" data-input-type="email">
@@ -536,6 +566,21 @@ const getEmailDivHtml = (emailData = null, isReadOnly = false, isInitialRun = fa
                       <label class="me-3" for="${lang}CheckBox">${getStringWithCap(lang)}</label>`
                   )
                   .join("")}
+            </div>
+            <div class="row mb-3">
+                <label class="col-form-label col-md-3">Email Template Type</label>
+                <div class="col-md-8 p-0">
+                    <div class="d-flex gap-4">
+                        <div class="form-check" title="Markdown is converted to HTML when sent.">
+                            <input class="form-check-input" type="radio" name="emailTemplateFormat" id="emailTemplateFormatMarkdown" value="markdown" ${emailTemplateFormat === "markdown" ? "checked" : ""} ${readonlyCheck}>
+                            <label class="form-check-label" for="emailTemplateFormatMarkdown">Markdown</label>
+                        </div>
+                        <div class="form-check" title="HTML is sent without conversion.">
+                            <input class="form-check-input" type="radio" name="emailTemplateFormat" id="emailTemplateFormatHtml" value="html" ${emailTemplateFormat === "html" ? "checked" : ""} ${readonlyCheck}>
+                            <label class="form-check-label" for="emailTemplateFormatHtml">HTML</label>
+                        </div>
+                    </div>
+                </div>
             </div>
             ${langArray
               .filter((lang) => emailData[lang])
@@ -552,7 +597,7 @@ const getSmsInputHtmlStr = (lang, smsLangData, isReadOnly) => {
     <div data-sms-lang="${lang}">
         <div class="row">
             <label class="col-form-label col-md-3" for="${lang}SmsBody">${langStrWithCap} Body (<small id="${lang}CharacterCount">${smsLangData?.body?.length ?? 0} characters</small>)</label>
-            <textarea rows="2" class="col-md-8" id="${lang}SmsBody" placeholder="${langStrWithCap} SMS Content" ${isReadOnly ? "disabled": ""}>${smsLangData?.body ?? ""}</textarea>
+            <textarea required rows="2" class="col-md-8" id="${lang}SmsBody" placeholder="${langStrWithCap} SMS Content" ${isReadOnly ? "disabled": ""}>${smsLangData?.body ?? ""}</textarea>
         </div>
     </div>`;
 };
@@ -605,12 +650,14 @@ const getPushDivHtml = (schemaData = null) => {
 
 const handleNotficationDivs = (schemaData) => {
   const emailCheckbox = document.getElementById("emailCheckBox");
+  let emailTemplateFormat = getEmailTemplateFormatFromSchemaData(schemaData);
   emailCheckbox.addEventListener("click", () => {
     if (emailCheckbox.checked === true) {
-      document.getElementById("emailDiv").innerHTML = getEmailDivHtml(schemaData?.email);
+      document.getElementById("emailDiv").innerHTML = getEmailDivHtml(schemaData?.email, emailTemplateFormat);
       handleLangSelection("email", schemaData);
       handleEmailPreview();
     } else {
+      emailTemplateFormat = getEmailTemplateFormatFromInput();
       document.getElementById("emailDiv").innerHTML = "";
     }
   });
@@ -669,7 +716,10 @@ export const handleEmailPreview = (emailDivList = null) => {
     if (!emailBody || !emailPreview || emailBody.hasMouseEnterListener) continue;
 
     emailBody.addEventListener("mouseenter", () => {
-      emailPreview.innerHTML = converter.makeHtml(emailBody.value);
+      const templateFormat = getEmailTemplateFormatFromInput();
+      emailPreview.innerHTML = templateFormat === "markdown" ?
+        converter.makeHtml(emailBody.value):
+        emailBody.value;
     });
     emailBody.hasMouseEnterListener = true;
   }
