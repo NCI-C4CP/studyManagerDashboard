@@ -717,9 +717,10 @@ export const handleEmailPreview = (emailDivList = null) => {
 
     emailBody.addEventListener("mouseenter", () => {
       const templateFormat = getEmailTemplateFormatFromInput();
-      emailPreview.innerHTML = templateFormat === "markdown" ?
+      const previewHtml = templateFormat === "markdown" ?
         converter.makeHtml(emailBody.value):
         emailBody.value;
+      emailPreview.innerHTML = DOMPurify.sanitize(previewHtml);
     });
     emailBody.hasMouseEnterListener = true;
   }
