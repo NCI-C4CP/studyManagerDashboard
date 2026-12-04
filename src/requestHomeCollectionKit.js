@@ -527,11 +527,11 @@ const closeModal = () => {
 
 const refreshParticipantAfterSuccess = async (token) => {
     try {
+        invalidateSearchResultsCache();
         const participant = await getParticipantByToken(token);
         const stateManagerModule = await import('./stateManager.js');
         const participantState = stateManagerModule.participantState || stateManagerModule.default?.participantState;
         await participantState.setParticipant(participant);
-        invalidateSearchResultsCache();
         // Navigate to the participant details page after a brief pause
         const isTest = typeof process !== 'undefined' && process?.env?.NODE_ENV === 'test';
         if (!isTest && typeof window !== 'undefined') {

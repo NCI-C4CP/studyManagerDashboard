@@ -249,7 +249,7 @@ export const updateNavBar = (activeElementId) => {
     if (!navBarLinks) return;
 
     navBarLinks.innerHTML = dashboardNavBarLinks();
-    navBarLinks.querySelectorAll('.nav-link.active').forEach(link => link.classList.remove('active')); // Keep the tab highlihted, olny change the nav bar highlight
+    navBarLinks.querySelectorAll('.nav-link.active').forEach(link => link.classList.remove('active')); // Keep the tab highlighted, only change the nav bar highlight
     const activeElement = document.getElementById(activeElementId);
     activeElement?.classList.add('active');
 }

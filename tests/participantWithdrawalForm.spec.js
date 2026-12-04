@@ -1,13 +1,17 @@
-import { setupTestSuite, createMockParticipant, waitForAsyncTasks } from './helpers.js';
+import { setupTestSuite, createMockParticipant, trackAsyncEventHandlers, mockApi, jsonResponse, expectConsole } from './helpers.js';
 import fieldMapping from '../src/fieldToConceptIdMapping.js';
 import { 
     renderWithdrawalForm, 
     autoSelectOptions, 
     processRefusalWithdrawalResponses,
+    reasonForRefusalPage,
+    causeOfDeathPage,
     validateDate
 } from '../src/participantWithdrawalForm.js';
-import { participantState, uiState } from '../src/stateManager.js';
+import { participantState, roleState, searchState, uiState } from '../src/stateManager.js';
 import { renderRefusalOptions } from '../src/participantWithdrawalRender.js';
+import { renderParticipantTabs } from '../src/participantTabs.js';
+import { baseAPI } from '../src/utils.js';
 
 describe('participantWithdrawalForm Logic', () => {
     let firebaseStub;
@@ -41,6 +45,7 @@ describe('participantWithdrawalForm Logic', () => {
             await participantState.setParticipant(createMockParticipant('followup-eligible', {
                 followup: {
                     eligible: true,
+                    [fieldMapping.followups.activityType]: fieldMapping.followups.SSC,
                     [fieldMapping.followups.activityRound]: 'A1',
                 },
             }));
@@ -61,7 +66,7 @@ describe('participantWithdrawalForm Logic', () => {
             expect(currentRoundOption).not.toBeNull();
             expect(currentRoundOption.disabled).toBe(false);
             expect(currentRoundOption.dataset.optionkey)
-                .toBe(String(fieldMapping.currentRoundCollection.A1.refusal));
+                .toBe(String(fieldMapping.currentRoundCollection.firstSsc.refusal));
             expect(currentRoundOption.nextElementSibling.textContent).toContain('Current Round of Site Specimen Collection (A1)');
             const specimenOptionIds = Array.from(document.querySelectorAll('input[name="options"]'))
                 .map(option => option.id);
@@ -69,12 +74,22 @@ describe('participantWithdrawalForm Logic', () => {
                 .toBeLessThan(specimenOptionIds.indexOf('allFutureSpecimensCheck'));
         });
 
-        it('uses the currently eligible activity from the SMDB followups array', async () => {
+        it('ignores 4-month surveys and targets the participant first SSC round even when assigned at A3', async () => {
+            vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2020-05-01T12:00:00Z'));
             await participantState.setParticipant(createMockParticipant('smdb-followups', {
                 followups: [{
+                    [fieldMapping.followups.activityType]: fieldMapping.followups.abridgedCovidSurvey,
                     [fieldMapping.followups.activityRound]: 'A1',
-                    [fieldMapping.followups.eligibilityStartAt]: '2020-01-01T00:00:00Z',
-                    [fieldMapping.followups.eligibilityEndAt]: '2030-01-01T00:00:00Z',
+                    [fieldMapping.followups.eligibilityStartAt]: '2019-01-01T00:00:00-05:00',
+                }, {
+                    [fieldMapping.followups.activityType]: fieldMapping.followups.oralGutHealthSurvey,
+                    [fieldMapping.followups.activityRound]: 'A2',
+                    [fieldMapping.followups.eligibilityStartAt]: '2019-01-01T00:00:00-05:00',
+                }, {
+                    [fieldMapping.followups.activityType]: fieldMapping.followups.SSC,
+                    [fieldMapping.followups.activityRound]: 'A3',
+                    [fieldMapping.followups.eligibilityStartAt]: '2019-12-31T00:00:00-05:00',
+                    [fieldMapping.followups.eligibilityEndAt]: '2020-12-30T23:59:59-05:00',
                 }],
             }));
 
@@ -84,8 +99,26 @@ describe('participantWithdrawalForm Logic', () => {
                 expect(document.getElementById(id).disabled).toBe(true);
             });
             expect(document.getElementById('initialSurveyCheck').disabled).toBe(false);
-            expect(document.getElementById('currentRoundSiteSpecimenCollectionCheck')
-                .nextElementSibling.textContent).toContain('Current Round of Site Specimen Collection (A1)');
+            const checkbox = document.getElementById('currentRoundSiteSpecimenCollectionCheck');
+            expect(checkbox.dataset.optionkey).toBe(String(fieldMapping.currentRoundCollection.firstSsc.refusal));
+            expect(checkbox.nextElementSibling.textContent).toContain('Current Round of Site Specimen Collection (A3)');
+        });
+
+        it('keeps Baseline activities selectable when only 4-month survey activities exist', async () => {
+            await participantState.setParticipant(createMockParticipant('survey-only-participant', {
+                followups: [{
+                    [fieldMapping.followups.activityType]: fieldMapping.followups.oralGutHealthSurvey,
+                    [fieldMapping.followups.activityRound]: 'A1',
+                    [fieldMapping.followups.eligibilityStartAt]: '2020-01-01T00:00:00Z',
+                }],
+            }));
+
+            document.body.innerHTML = renderWithdrawalForm();
+
+            baselineOptionIds.forEach(id => {
+                expect(document.getElementById(id).disabled).toBe(false);
+            });
+            expect(document.getElementById('currentRoundSiteSpecimenCollectionCheck')).toBeNull();
         });
 
         it('keeps Baseline activities selectable when there is no eligible follow-up activity', async () => {
@@ -104,16 +137,77 @@ describe('participantWithdrawalForm Logic', () => {
             expect(document.getElementById('currentRoundSiteSpecimenCollectionCheck')).toBeNull();
         });
 
-        it('does not render a current-round refusal without configured concept IDs', async () => {
+        it('omits the first-SSC refusal checkbox on a subsequent SSC round (A4 after A3)', async () => {
+            vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2023-05-01T12:00:00Z'));
+            await participantState.setParticipant(createMockParticipant('second-ssc', {
+                followups: [{
+                    [fieldMapping.followups.activityType]: fieldMapping.followups.SSC,
+                    [fieldMapping.followups.activityRound]: 'A3',
+                    [fieldMapping.followups.eligibilityStartAt]: '2019-12-31T00:00:00-05:00',
+                    [fieldMapping.followups.eligibilityEndAt]: '2020-12-30T23:59:59-05:00',
+                }, {
+                    [fieldMapping.followups.activityType]: fieldMapping.followups.SSC,
+                    [fieldMapping.followups.activityRound]: 'A4',
+                    [fieldMapping.followups.eligibilityStartAt]: '2022-12-31T00:00:00-05:00',
+                    [fieldMapping.followups.eligibilityEndAt]: '2023-12-30T23:59:59-05:00',
+                }],
+            }));
+
+            document.body.innerHTML = renderWithdrawalForm();
+
+            expect(document.getElementById('currentRoundSiteSpecimenCollectionCheck')).toBeNull();
+        });
+
+        it('omits the current-round refusal for an unmapped round without full followups history', async () => {
             await participantState.setParticipant(createMockParticipant('unmapped-round', {
                 followup: {
                     eligible: true,
+                    [fieldMapping.followups.activityType]: fieldMapping.followups.SSC,
                     [fieldMapping.followups.activityRound]: 'A2',
                 },
             }));
 
             document.body.innerHTML = renderWithdrawalForm();
 
+            expect(document.getElementById('currentRoundSiteSpecimenCollectionCheck')).toBeNull();
+        });
+
+        it('disables Baseline specimen options during an active ABC round while omitting first-SSC refusal', async () => {
+            vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-05-01T12:00:00Z'));
+            const f = fieldMapping.followups;
+            await participantState.setParticipant(createMockParticipant('abc-a1', {
+                followups: [
+                    {
+                        [f.activityType]: f.ABC,
+                        [f.activityRound]: 'A1',
+                        [f.eligibilityStartAt]: '2026-01-01T00:00:00-05:00',
+                        [f.eligibilityEndAt]: '2027-01-01T00:00:00-05:00',
+                    },
+                    { [f.activityType]: f.oralGutHealthSurvey, [f.activityRound]: 'A2', [f.eligibilityStartAt]: '2026-06-01T00:00:00-04:00' },
+                    { [f.activityType]: f.SSC, [f.activityRound]: 'A3', [f.eligibilityStartAt]: '2027-05-01T00:00:00-04:00', [f.eligibilityEndAt]: '2028-05-01T00:00:00-04:00' },
+                ],
+            }));
+
+            document.body.innerHTML = renderWithdrawalForm();
+
+            baselineOptionIds.forEach(id => expect(document.getElementById(id).disabled).toBe(true));
+            expect(document.getElementById('currentRoundSiteSpecimenCollectionCheck')).toBeNull();
+        });
+
+        it('uses numeric A# ordering so A2 (not A10) is recognized as the first SSC round', async () => {
+            vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2030-05-01T12:00:00Z'));
+            const f = fieldMapping.followups;
+            await participantState.setParticipant(createMockParticipant('ssc-a10-after-a2', {
+                followups: [
+                    { [f.activityType]: f.SSC, [f.activityRound]: 'A2', [f.eligibilityStartAt]: '2025-01-01T00:00:00-05:00', [f.eligibilityEndAt]: '2026-01-01T00:00:00-05:00' },
+                    { [f.activityType]: f.oralGutHealthSurvey, [f.activityRound]: 'A9', [f.eligibilityStartAt]: '2025-06-01T00:00:00-04:00' },
+                    { [f.activityType]: f.SSC, [f.activityRound]: 'A10', [f.eligibilityStartAt]: '2030-01-01T00:00:00-05:00', [f.eligibilityEndAt]: '2031-01-01T00:00:00-05:00' },
+                ],
+            }));
+
+            document.body.innerHTML = renderWithdrawalForm();
+
+            baselineOptionIds.forEach(id => expect(document.getElementById(id).disabled).toBe(true));
             expect(document.getElementById('currentRoundSiteSpecimenCollectionCheck')).toBeNull();
         });
     });
@@ -220,17 +314,18 @@ describe('participantWithdrawalForm Logic', () => {
         });
     });
 
-    describe('Payload Construction (processRefusalWithdrawalResponses)', () => {
-        const mockCheckbox = (conceptId, value = 'Some Option') => ({
-            dataset: { optionkey: conceptId.toString() },
-            value: value
-        });
+    const mockCheckbox = (conceptId, value = 'Some Option') => ({
+        dataset: { optionkey: conceptId.toString() },
+        value: value
+    });
 
-        const mockRadio = (conceptId, type = 'radio', value = 'Some Option') => ({
-            dataset: { optionkey: conceptId.toString() },
-            type,
-            value
-        });
+    const mockRadio = (conceptId, type = 'radio', value = 'Some Option') => ({
+        dataset: { optionkey: conceptId.toString() },
+        type,
+        value
+    });
+
+    describe('Payload Construction (processRefusalWithdrawalResponses)', () => {
 
         beforeEach(async () => {
             const participant = createMockParticipant();
@@ -311,6 +406,7 @@ describe('participantWithdrawalForm Logic', () => {
                 token: 'followup-payload-token',
                 followup: {
                     eligible: true,
+                    [fieldMapping.followups.activityType]: fieldMapping.followups.SSC,
                     [fieldMapping.followups.activityRound]: 'A1',
                 },
             }));
@@ -332,13 +428,13 @@ describe('participantWithdrawalForm Logic', () => {
             expect(result).toMatchObject({
                 token: 'followup-payload-token',
                 [fieldMapping.refusalOptions]: {
-                    [fieldMapping.currentRoundCollection.A1.refusal]: fieldMapping.yes,
+                    [fieldMapping.currentRoundCollection.firstSsc.refusal]: fieldMapping.yes,
                 },
                 [fieldMapping.noLongerGeographicallyNearCollectionLocation]: fieldMapping.yes,
                 [fieldMapping.participationStatus]: fieldMapping.refusedSome,
             });
-            expect(result).not.toHaveProperty(String(fieldMapping.currentRoundCollection.A1.refusal));
-            expect(result[fieldMapping.currentRoundCollection.A1.refusedAt])
+            expect(result).not.toHaveProperty(String(fieldMapping.currentRoundCollection.firstSsc.refusal));
+            expect(result[fieldMapping.currentRoundCollection.firstSsc.refusedAt])
                 .toMatch(/^\d{4}-\d{2}-\d{2}T/);
         });
 
@@ -400,6 +496,181 @@ describe('participantWithdrawalForm Logic', () => {
             
             // Expect whoRequested to be present.
             expect(result[fieldMapping.whoRequested]).not.toBeNull();
+        });
+    });
+
+    describe('Submission (reasonForRefusalPage)', () => {
+        let asyncHandlerTracker;
+
+        beforeEach(() => {
+            asyncHandlerTracker = trackAsyncEventHandlers();
+        });
+
+        afterEach(async () => {
+            try {
+                await asyncHandlerTracker?.allSettled();
+            } finally {
+                asyncHandlerTracker?.restore();
+                asyncHandlerTracker = null;
+            }
+        });
+
+        const buildWithdrawalParticipant = (overrides = {}) => createMockParticipant('withdrawal-uid', {
+            token: 'withdrawal-token',
+            [fieldMapping.verifiedFlag]: fieldMapping.verified,
+            [fieldMapping.consentFlag]: fieldMapping.yes,
+            [fieldMapping.consentVersion]: 'HP_consent_V0.02_Eng',
+            [fieldMapping.hipaaFlag]: fieldMapping.yes,
+            [fieldMapping.hipaaVersion]: 'HP_HIPAA_V1.0_Eng',
+            ...overrides,
+        });
+
+        const setupSubmissionPage = async (participant, renderPage = () => reasonForRefusalPage(
+            [mockCheckbox(fieldMapping.refusedBlood, 'Baseline Blood Donation')],
+            [mockRadio(fieldMapping.requestParticipant)],
+            '//',
+        )) => {
+            await roleState.setRoleFlags({ isParent: true, helpDesk: false, coordinatingCenter: false });
+            await participantState.setParticipant(participant);
+            await searchState.setSearchResults({ searchType: 'lookup', token: participant.token }, [participant]);
+            document.body.innerHTML = `
+                <div id="alert_placeholder"></div>
+                ${renderParticipantTabs(participant, 'withdrawal')}
+                <div id="formMainPage"></div>
+            `;
+            renderPage();
+        };
+
+        it.each([true, false])('submits withdrawal, invalidates search cache, navigates to summary, and notifies when follow-ups loaded is %s', async (followupsLoaded) => {
+            const participant = buildWithdrawalParticipant();
+            const updatedParticipant = buildWithdrawalParticipant({
+                [fieldMapping.participationStatus]: fieldMapping.refusedSome,
+                ...(followupsLoaded ? { followups: [] } : {}),
+            });
+            await setupSubmissionPage(participant);
+
+            const fetchSpy = mockApi({
+                'POST updateParticipantData': () => jsonResponse({ code: 200 }),
+                'GET getFilteredParticipants': () => jsonResponse({ code: 200, data: [updatedParticipant] }),
+                'GET retrievePhysicalActivityReport': () => jsonResponse({ code: 200, data: [] }),
+            });
+
+            document.getElementById('submit').click();
+            await asyncHandlerTracker.allSettled();
+
+            expect(fetchSpy).toHaveBeenCalledWith(
+                `${baseAPI}/dashboard?api=updateParticipantData`,
+                expect.objectContaining({ method: 'POST' }),
+            );
+            expect(fetchSpy).toHaveBeenCalledWith(
+                `${baseAPI}/dashboard?api=getFilteredParticipants&token=${participant.token}`,
+                expect.objectContaining({ method: 'GET' }),
+            );
+            expect(searchState.getSearchResults()).toBeNull();
+            expect(await searchState.getSearchMetadata()).toMatchObject({ searchType: 'lookup', token: participant.token });
+            expect(participantState.getParticipant()).toEqual(updatedParticipant);
+            expect(window.location.hash).toBe('#participantDetails/summary');
+            if (followupsLoaded) {
+                expect(document.querySelector('.alert-success')?.textContent).toContain('Withdrawal processed successfully.');
+                expect(document.querySelector('.alert-warning')).toBeNull();
+            } else {
+                expect(document.querySelector('.alert-warning')?.textContent).toContain('Saved. Follow-up information could not be loaded. Reopen the participant to refresh it.');
+                expect(document.querySelector('.alert-success')).toBeNull();
+            }
+        });
+
+        it.each(['api-error', 'empty', 'multiple'])('invalidates search cache and warns when post-save lookup returns %s', async (mode) => {
+            const participant = buildWithdrawalParticipant();
+            const otherParticipant = createMockParticipant('other-uid');
+            await setupSubmissionPage(participant);
+
+            mockApi({
+                'POST updateParticipantData': () => jsonResponse({ code: 200 }),
+                'GET getFilteredParticipants': () => mode === 'api-error'
+                    ? jsonResponse({ message: 'Lookup unavailable' }, { status: 503 })
+                    : jsonResponse({ code: 200, data: mode === 'empty' ? [] : [otherParticipant, participant] }),
+            });
+            const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+            expectConsole('error', /^Error refreshing participant in sendRefusalWithdrawalResponses: Error:/);
+
+            document.getElementById('submit').click();
+            await asyncHandlerTracker.allSettled();
+
+            expect(searchState.getSearchResults()).toBeNull();
+            expect(await searchState.getSearchMetadata()).toMatchObject({ searchType: 'lookup', token: participant.token });
+            expect(participantState.getParticipant()).toEqual(participant);
+            expect(alertSpy).toHaveBeenCalledExactlyOnceWith(
+                'The refusal/withdrawal was saved, but refreshing the participant information failed. Participant data displayed may be stale.',
+            );
+        });
+
+        it.each([
+            ['HTTP 500', () => jsonResponse({ message: 'Write failed' }, { status: 500 })],
+            ['HTTP 200 with error code', () => jsonResponse({ code: 400, message: 'Rejected' })],
+        ])('keeps cached search results when updateParticipantData fails with %s', async (_label, responseFactory) => {
+            const participant = buildWithdrawalParticipant();
+            await setupSubmissionPage(participant);
+
+            const fetchSpy = mockApi({
+                'POST updateParticipantData': responseFactory,
+            });
+            const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+            expectConsole('error', /^Error in sendRefusalWithdrawalResponses: Error: Error updating participant data/);
+
+            document.getElementById('submit').click();
+            await asyncHandlerTracker.allSettled();
+
+            expect(searchState.getSearchResults()).toEqual([participant]);
+            expect(fetchSpy.mock.calls.some(([url]) => url.includes('api=getFilteredParticipants'))).toBe(false);
+            expect(alertSpy).toHaveBeenCalledExactlyOnceWith('Error: Error updating participant data');
+        });
+
+        it('validates date and submits deceased report via causeOfDeathPage', async () => {
+            const participant = buildWithdrawalParticipant();
+            const updatedParticipant = buildWithdrawalParticipant({
+                [fieldMapping.participantDeceased]: fieldMapping.yes,
+                [fieldMapping.participationStatus]: fieldMapping.deceased,
+                followups: [],
+            });
+            await setupSubmissionPage(participant, () => causeOfDeathPage([
+                mockCheckbox(fieldMapping.participantDeceased, 'Participant Deceased'),
+            ]));
+
+            const fetchSpy = mockApi({
+                'POST updateParticipantData': () => jsonResponse({ code: 200 }),
+                'GET getFilteredParticipants': () => jsonResponse({ code: 200, data: [updatedParticipant] }),
+                'GET retrievePhysicalActivityReport': () => jsonResponse({ code: 200, data: [] }),
+            });
+
+            document.getElementById('submit').click();
+            await asyncHandlerTracker.allSettled();
+
+            expect(document.getElementById('causeOfDeathMonth').classList.contains('is-invalid')).toBe(true);
+            expect(fetchSpy).not.toHaveBeenCalled();
+            expect(searchState.getSearchResults()).toEqual([participant]);
+
+            const monthSelect = document.getElementById('causeOfDeathMonth');
+            monthSelect.value = '05';
+            monthSelect.dispatchEvent(new window.Event('change'));
+            document.getElementById('causeOfDeathDay').value = '15';
+            document.getElementById('causeOfDeathYear').value = '2024';
+            document.querySelector(`#formMainPage [data-optionkey="${fieldMapping.spouse}"]`).checked = true;
+
+            document.getElementById('submit').click();
+            await asyncHandlerTracker.allSettled();
+
+            const [, postOptions] = fetchSpy.mock.calls.find(([url]) => url.includes('api=updateParticipantData'));
+            const [payloadItem] = JSON.parse(postOptions.body).data;
+            expect(payloadItem).toMatchObject({
+                token: participant.token,
+                [fieldMapping.participantDeceased]: fieldMapping.yes,
+                [fieldMapping.participationStatus]: fieldMapping.deceased,
+                [fieldMapping.sourceOfDeath]: fieldMapping.spouse,
+                [fieldMapping.dateOfDeath]: '05/15/2024',
+            });
+            expect(searchState.getSearchResults()).toBeNull();
+            expect(window.location.hash).toBe('#participantDetails/summary');
+            expect(document.querySelector('.alert-success')?.textContent).toContain('Withdrawal processed successfully.');
         });
     });
 });

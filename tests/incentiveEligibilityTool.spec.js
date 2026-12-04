@@ -1,7 +1,7 @@
 import { setupTestSuite, createMockParticipant, trackAsyncEventHandlers, mockApi, jsonResponse, expectConsole } from './helpers.js';
 import fieldMapping from '../src/fieldToConceptIdMapping.js';
 import { setupIncentiveEligibilityToolPage } from '../src/dataCorrectionsTool/incentiveEligibilityTool.js';
-import { participantState } from '../src/stateManager.js';
+import { participantState, searchState } from '../src/stateManager.js';
 import { baseAPI } from '../src/utils.js';
 
 describe('incentiveEligibilityTool', () => {
@@ -68,6 +68,7 @@ describe('incentiveEligibilityTool', () => {
             'POST updateParticipantIncentiveEligibility': () => jsonResponse({ code: 200, data: updatedParticipant }),
         });
 
+        await searchState.setSearchResults({ searchType: 'lookup', token: participant.token }, [participant]);
         setupIncentiveEligibilityToolPage(participant, { containerId: 'mainContent', skipNavBarUpdate: true });
 
         const baselineOption = document.querySelector(`[data-payment="${fieldMapping.baseline}"]`);
@@ -109,10 +110,12 @@ describe('incentiveEligibilityTool', () => {
             expect.objectContaining({ method: 'GET' }),
         );
         expect(participantState.getParticipant()).toEqual(reloadFails ? updatedParticipant : { ...updatedParticipant, followups });
+        expect(searchState.getSearchResults()).toBeNull();
+        expect(await searchState.getSearchMetadata()).toMatchObject({ searchType: 'lookup', token: participant.token });
         expect(document.getElementById('dateOfEligibilityText').textContent).toContain('01/02/2024');
         expect(document.getElementById('incentiveStatusText').textContent).toContain('Status: Eligible');
         if (reloadFails) {
-            expect(document.querySelector('.alert-warning')?.textContent).toContain('Saved. Reopen the participant to refresh follow-up data.');
+            expect(document.querySelector('.alert-warning')?.textContent).toContain('Saved. Follow-up information could not be loaded. Reopen the participant to refresh it.');
             expect(document.querySelector('.alert-success')).toBeNull();
         } else {
             expect(document.querySelector('.alert-success')?.textContent).toContain('Participant incentive eligibility status updated successfully!');

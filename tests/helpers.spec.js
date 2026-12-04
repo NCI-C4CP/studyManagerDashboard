@@ -130,4 +130,20 @@ describe('test harness', () => {
     expect(assertExpectedConsole).toThrow('console.error: expected error');
     resetConsoleMocks();
   });
+
+  it('resets body children, classes, styles, and scroll on teardown', () => {
+    document.body.appendChild(document.createElement('div'));
+    document.body.classList.add('modal-open');
+    document.body.style.paddingRight = '15px';
+    document.body.scrollTop = 120;
+    document.documentElement.scrollTop = 240;
+
+    teardownTestEnvironment();
+
+    expect(document.body.childElementCount).toBe(0);
+    expect(document.body.hasAttribute('class')).toBe(false);
+    expect(document.body.hasAttribute('style')).toBe(false);
+    expect(document.body.scrollTop).toBe(0);
+    expect(document.documentElement.scrollTop).toBe(0);
+  });
 });

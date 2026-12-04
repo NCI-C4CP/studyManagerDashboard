@@ -8,6 +8,7 @@ import {
   userProfile,
   verificationStatus,
   baselineBOHSurvey,
+  baselineCOVIDSurvey,
   baselinePromisSurvey,
   dhqSurvey,
   baselineBloodSample,
@@ -306,24 +307,47 @@ describe('participantSummaryRow', () => {
       });
     });
 
-    it('reads the A1 collection refusal state from the participant record', () => {
+    it('maps the first-SSC refusal to the first SSC round (even at A3) without affecting a later SSC round', () => {
       const followups = fieldMapping.followups;
       const html = followupSummaryRows({
         [fieldMapping.refusalOptions]: {
-          [fieldMapping.currentRoundCollection.A1.refusal]: fieldMapping.yes,
+          [fieldMapping.currentRoundCollection.firstSsc.refusal]: fieldMapping.yes,
         },
-        followups: [{
-          [followups.activityRound]: 'A1',
-          [followups.activityType]: followups.SSC,
-          [followups.activityList]: ['Blood Collection'],
-          [followups.eligibilityEndAt]: '2027-03-01T00:00:00Z',
-          biospecimen: [],
-          surveyTracking: [],
-          paymentTracking: [],
-        }],
+        followups: [
+          {
+            [followups.activityRound]: 'A1',
+            [followups.activityType]: followups.abridgedCovidSurvey,
+            [followups.eligibilityStartAt]: '2026-01-01T00:00:00-05:00',
+          },
+          {
+            [followups.activityRound]: 'A3',
+            [followups.activityType]: followups.SSC,
+            [followups.activityList]: ['Blood Collection'],
+            [followups.eligibilityEndAt]: '2027-03-01T00:00:00Z',
+            biospecimen: [],
+            surveyTracking: [],
+            paymentTracking: [],
+          },
+          {
+            [followups.activityRound]: 'A4',
+            [followups.activityType]: followups.SSC,
+            [followups.activityList]: ['Blood Collection'],
+            [followups.eligibilityEndAt]: '2030-03-01T00:00:00Z',
+            biospecimen: [],
+            surveyTracking: [],
+            paymentTracking: [],
+          },
+        ],
       });
 
-      expect(html).toMatch(/<td>Blood<\/td>[\s\S]*<td>Y<\/td>/);
+      const table = document.createElement('table');
+      table.innerHTML = `<tbody>${html}</tbody>`;
+      const bloodRows = [...table.querySelectorAll('tr')].filter(row => row.cells[4]?.textContent === 'Blood');
+      expect(bloodRows).toHaveLength(2);
+      expect(bloodRows[0].cells[1].textContent).toBe('A3');
+      expect(bloodRows[0].cells[8].textContent).toBe('Y');
+      expect(bloodRows[1].cells[1].textContent).toBe('A4');
+      expect(bloodRows[1].cells[8].textContent).toBe('N');
     });
   });
 
@@ -1298,5 +1322,236 @@ describe('participantSummaryRow', () => {
       const row = hipaaHandler(participant);
       expect(row).toContain('Signed');
     });
+  });
+});
+
+describe('four-month survey summary', () => {
+  const f = fieldMapping.followups;
+  const cells = html => [...html.matchAll(/<td>([^<]*)<\/td>/g)].map(match => match[1]);
+
+  it.each([
+    [null, 'Not Eligible', 'N/A'],
+    [fieldMapping.notStarted, 'Not Eligible', 'N/A'],
+    [fieldMapping.started, 'Started', '06/01/2025'],
+    [fieldMapping.submitted, 'Submitted', '07/01/2025'],
+  ])('renders Standalone COVID (Sunset) baseline row for status %s', (status, label, date) => {
+    const participant = {
+      [fieldMapping.covidFlag]: status,
+      268176409: '2025-06-01T17:00:00Z',
+      784810139: '2025-07-01T17:00:00Z',
+      [fieldMapping.refusalOptions]: { [fieldMapping.refusedFutureSurveys]: fieldMapping.yes },
+    };
+    expect(cells(baselineCOVIDSurvey(participant))).toEqual(
+      expect.arrayContaining(['Baseline', 'Survey', 'Standalone COVID (Sunset)', label, date, 'N/A', 'Y', 'N/A']),
+    );
+  });
+
+  it('shows open 4-month rows, hides future-dated unstarted backlog rows, and retains recorded progress after withdrawal', () => {
+    const oral = { [f.activityRound]: 'A9', [f.activityType]: f.oralGutHealthSurvey, [f.eligibilityStartAt]: '2024-01-01T00:00:00Z' };
+    const covid = { [f.activityRound]: 'A10', [f.activityType]: f.abridgedCovidSurvey, [f.eligibilityStartAt]: '2099-01-01T00:00:00Z' };
+    const p = { followups: [oral, covid], [fieldMapping.refusedAllFutureActivities]: fieldMapping.yes };
+
+    let html = followupSummaryRows(p);
+    expect(cells(html)).toEqual(expect.arrayContaining(['A9', 'Oral & Gut Health', 'Survey', '4-mo', 'Not Started', 'Y']));
+    expect(html).not.toContain('A10');
+    expect(html).not.toContain('Payment');
+
+    // Recorded Started/Submitted staff history stays visible even after withdrawal.
+    p[fieldMapping.withdrawConsent] = fieldMapping.yes;
+    oral.surveyTracking = [{ [f.surveyType]: f.oralGutHealthSurvey, [f.surveyStatus]: fieldMapping.started, [f.surveyStartedAt]: '2025-02-03T18:00:00Z' }];
+    covid.surveyTracking = [{ [f.surveyType]: f.abridgedCovidSurvey, [f.surveyStatus]: fieldMapping.submitted, [f.surveySubmittedAt]: '2025-03-04T18:00:00Z' }];
+    html = followupSummaryRows(p);
+    expect(cells(html)).toEqual(expect.arrayContaining(['A9', 'Oral & Gut Health', 'Started', '02/03/2025']));
+    expect(cells(html)).toEqual(expect.arrayContaining(['A10', 'Abridged COVID', 'Submitted', '03/04/2025']));
+    expect(html.indexOf('A9')).toBeLessThan(html.indexOf('A10'));
+  });
+
+  it('interleaves mixed standalone surveys and collections across A1, A2, A3, and A10 without row or progress bleed', () => {
+    const html = followupSummaryRows({
+      followups: [
+        {
+          [f.activityRound]: 'A1',
+          [f.activityType]: f.oralGutHealthSurvey,
+          [f.eligibilityStartAt]: '2026-01-01T00:00:00Z',
+          surveyTracking: [{ [f.surveyType]: f.oralGutHealthSurvey, [f.surveyStatus]: fieldMapping.started, [f.surveyStartedAt]: '2026-01-05T17:00:00Z' }],
+        },
+        {
+          [f.activityRound]: 'A2',
+          [f.activityType]: f.ABC,
+          [f.eligibilityEndAt]: '2027-01-01T00:00:00Z',
+          collectionsTracking: [{ [f.collectionType]: f.blood, [f.sampleCollectedAt]: '2026-02-10T17:00:00Z' }],
+        },
+        {
+          [f.activityRound]: 'A3',
+          [f.activityType]: f.SSC,
+          [f.eligibilityEndAt]: '2028-01-01T00:00:00Z',
+          surveyTracking: [{ [f.surveyType]: f.bloodUrineMouthwashSurvey, [f.surveyStatus]: fieldMapping.submitted, [f.surveySubmittedAt]: '2026-03-11T17:00:00Z' }],
+          paymentTracking: [{ [fieldMapping.eligiblePaymentRoundTimestamp]: '2026-03-12T17:00:00Z' }],
+        },
+        {
+          [f.activityRound]: 'A10',
+          [f.activityType]: f.abridgedCovidSurvey,
+          [f.eligibilityStartAt]: '2026-01-01T00:00:00Z',
+          surveyTracking: [{ [f.surveyType]: f.abridgedCovidSurvey, [f.surveyStatus]: fieldMapping.submitted, [f.surveySubmittedAt]: '2026-04-12T17:00:00Z' }],
+        },
+      ],
+    });
+
+    const table = document.createElement('table');
+    table.innerHTML = `<tbody>${html}</tbody>`;
+    const rows = [...table.querySelectorAll('tr')].map(tr => [...tr.cells].map(td => td.textContent));
+    expect(rows.filter(r => r[1] === 'A1')).toHaveLength(1);
+    expect(rows.filter(r => r[1] === 'A10')).toHaveLength(1);
+    expect(rows.filter(r => r[1] === 'A2').some(r => r[4] === '4-mo')).toBe(false);
+    expect(rows.filter(r => r[1] === 'A3').some(r => r[4] === 'Research B/U/M' && r[5] === 'Submitted')).toBe(true);
+    expect(rows.find(r => r[1] === 'A1')).toEqual(expect.arrayContaining(['A1', 'Oral & Gut Health', 'Survey', '4-mo', 'Started', '01/05/2026']));
+    expect(rows.find(r => r[1] === 'A10')).toEqual(expect.arrayContaining(['A10', 'Abridged COVID', 'Survey', '4-mo', 'Submitted', '04/12/2026']));
+    const roundsOrder = [...new Set(rows.map(r => r[1]))];
+    expect(roundsOrder).toEqual(['A1', 'A2', 'A3', 'A10']);
+  });
+
+  it('uses the earliest finalized collection when research and clinical blood collections coexist on A3', () => {
+    const bloodTube = fieldMapping.tubeConcepts.blood[0];
+    const buildCollection = (setting, finalizedAt, extra = {}) => ({
+      [fieldMapping.biospecimenFlag]: setting,
+      [fieldMapping.collectionIsFinalized]: fieldMapping.yes,
+      [fieldMapping.collectionFinalizedTimestamp]: finalizedAt,
+      [bloodTube]: { [f.biospecimenTubeCollected]: fieldMapping.yes },
+      ...extra,
+    });
+    const bloodRow = (biospecimen) => {
+      const html = followupSummaryRows({
+        followups: [{
+          [f.activityRound]: 'A3',
+          [f.activityType]: f.SSC,
+          [f.eligibilityEndAt]: '2028-01-01T00:00:00Z',
+          biospecimen,
+          collectionsTracking: [{ [f.collectionType]: f.blood, [f.sampleCollectedAt]: '2026-04-10T17:00:00Z' }],
+        }],
+      });
+      const table = document.createElement('table');
+      table.innerHTML = `<tbody>${html}</tbody>`;
+      return [...table.querySelectorAll('tr')]
+        .map(tr => [...tr.cells].map(td => td.textContent))
+        .find(r => r[4] === 'Blood');
+    };
+
+    const researchEarlier = bloodRow([
+      buildCollection(fieldMapping.biospecimenClinical, '2026-04-10T17:00:00Z'),
+      buildCollection(fieldMapping.biospecimenResearch, '2026-03-05T17:00:00Z', {
+        [f.biospecimenCollectionTime]: '2026-03-05T17:00:00Z',
+      }),
+    ]);
+    expect(researchEarlier).toEqual(expect.arrayContaining(['A3', 'Blood', 'Collected', '03/05/2026', 'Research']));
+
+    const clinicalEarlier = bloodRow([
+      buildCollection(fieldMapping.biospecimenResearch, '2026-05-15T17:00:00Z', {
+        [f.biospecimenCollectionTime]: '2026-05-15T17:00:00Z',
+      }),
+      buildCollection(fieldMapping.biospecimenClinical, '2026-04-10T17:00:00Z'),
+    ]);
+    expect(clinicalEarlier).toEqual(expect.arrayContaining(['A3', 'Blood', 'Collected', '04/10/2026', 'Clinical']));
+  });
+
+  it('shows Y refusal on A1/A2 for deceased plus refusedFutureSurveys and renders no 4-month rows when withdrawn has none', () => {
+    const html = followupSummaryRows({
+      [fieldMapping.participantDeceased]: fieldMapping.yes,
+      [fieldMapping.refusalOptions]: { [fieldMapping.refusedFutureSurveys]: fieldMapping.yes },
+      followups: [
+        { [f.activityRound]: 'A1', [f.activityType]: f.oralGutHealthSurvey, [f.eligibilityStartAt]: '2024-01-01T00:00:00Z' },
+        { [f.activityRound]: 'A2', [f.activityType]: f.abridgedCovidSurvey, [f.eligibilityStartAt]: '2024-01-01T00:00:00Z' },
+      ],
+    });
+    expect(cells(html)).toEqual(expect.arrayContaining(['A1', 'Oral & Gut Health', '4-mo', 'Not Started', 'Y']));
+    expect(cells(html)).toEqual(expect.arrayContaining(['A2', 'Abridged COVID', '4-mo', 'Not Started', 'Y']));
+
+    const withdrawnHtml = followupSummaryRows({
+      [fieldMapping.withdrawConsent]: fieldMapping.yes,
+      followups: [],
+    });
+    expect(withdrawnHtml).toBe('');
+  });
+
+  it('hides unopened 4-month rows when withdrawal or destruction occurred before eligibilityStartAt while preserving post-opening history', () => {
+    const eligibilityStartAt = '2026-03-01T00:00:00-05:00';
+    const activity = { [f.activityRound]: 'A1', [f.activityType]: f.oralGutHealthSurvey, [f.eligibilityStartAt]: eligibilityStartAt };
+
+    expect(followupSummaryRows({
+      [fieldMapping.withdrawConsent]: fieldMapping.yes,
+      [fieldMapping.dateWithdrewConsentRequested]: '2026-02-01T17:00:00Z',
+      followups: [activity],
+    })).toBe('');
+
+    expect(followupSummaryRows({
+      [fieldMapping.destroyData]: fieldMapping.yes,
+      [fieldMapping.dateDataDestroyRequested]: '2026-02-15T17:00:00Z',
+      followups: [activity],
+    })).toBe('');
+
+    expect(followupSummaryRows({
+      [fieldMapping.withdrawConsent]: fieldMapping.yes,
+      followups: [activity],
+    })).toBe('');
+
+    const withdrewAfterOpening = followupSummaryRows({
+      [fieldMapping.withdrawConsent]: fieldMapping.yes,
+      [fieldMapping.dateWithdrewConsentRequested]: '2026-04-01T17:00:00Z',
+      followups: [activity],
+    });
+    expect(cells(withdrewAfterOpening)).toEqual(expect.arrayContaining(['A1', 'Oral & Gut Health', '4-mo', 'Not Started']));
+
+    const startedBeforeWithdrawal = followupSummaryRows({
+      [fieldMapping.withdrawConsent]: fieldMapping.yes,
+      [fieldMapping.dateWithdrewConsentRequested]: '2026-02-01T17:00:00Z',
+      followups: [{
+        ...activity,
+        surveyTracking: [{ [f.surveyType]: f.oralGutHealthSurvey, [f.surveyStatus]: fieldMapping.started, [f.surveyStartedAt]: '2026-01-20T17:00:00Z' }],
+      }],
+    });
+    expect(cells(startedBeforeWithdrawal)).toEqual(expect.arrayContaining(['A1', 'Oral & Gut Health', 'Started', '01/20/2026']));
+  });
+
+  it('hides unstarted 4-month rows with missing or invalid eligibilityStartAt while preserving started or submitted rows', () => {
+    [undefined, null, 'not-a-date'].forEach((eligibilityStartAt) => {
+      const activity = {
+        [f.activityRound]: 'A1',
+        [f.activityType]: f.oralGutHealthSurvey,
+        ...(eligibilityStartAt !== undefined ? { [f.eligibilityStartAt]: eligibilityStartAt } : {}),
+      };
+      expect(followupSummaryRows({ followups: [activity] })).toBe('');
+    });
+
+    const startedWithoutOpenDate = followupSummaryRows({
+      followups: [{
+        [f.activityRound]: 'A1',
+        [f.activityType]: f.oralGutHealthSurvey,
+        surveyTracking: [{ [f.surveyType]: f.oralGutHealthSurvey, [f.surveyStatus]: fieldMapping.started, [f.surveyStartedAt]: '2026-01-20T17:00:00Z' }],
+      }, {
+        [f.activityRound]: 'A2',
+        [f.activityType]: f.abridgedCovidSurvey,
+        surveyTracking: [{ [f.surveyType]: f.abridgedCovidSurvey, [f.surveyStatus]: fieldMapping.submitted, [f.surveySubmittedAt]: '2026-02-20T17:00:00Z' }],
+      }],
+    });
+    expect(cells(startedWithoutOpenDate)).toEqual(expect.arrayContaining(['A1', 'Oral & Gut Health', 'Started', '01/20/2026']));
+    expect(cells(startedWithoutOpenDate)).toEqual(expect.arrayContaining(['A2', 'Abridged COVID', 'Submitted', '02/20/2026']));
+  });
+
+  it('renders N/A date when started or submitted 4-month survey timestamps are missing', () => {
+    const html = followupSummaryRows({
+      followups: [{
+        [f.activityRound]: 'A1',
+        [f.activityType]: f.oralGutHealthSurvey,
+        [f.eligibilityStartAt]: '2026-01-01T00:00:00Z',
+        surveyTracking: [{ [f.surveyType]: f.oralGutHealthSurvey, [f.surveyStatus]: fieldMapping.started }],
+      }, {
+        [f.activityRound]: 'A2',
+        [f.activityType]: f.abridgedCovidSurvey,
+        [f.eligibilityStartAt]: '2026-01-01T00:00:00Z',
+        surveyTracking: [{ [f.surveyType]: f.abridgedCovidSurvey, [f.surveyStatus]: fieldMapping.submitted }],
+      }],
+    });
+
+    expect(cells(html)).toEqual(expect.arrayContaining(['A1', 'Oral & Gut Health', 'Survey', '4-mo', 'Started', 'N/A']));
+    expect(cells(html)).toEqual(expect.arrayContaining(['A2', 'Abridged COVID', 'Survey', '4-mo', 'Submitted', 'N/A']));
   });
 });
