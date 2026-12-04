@@ -654,7 +654,7 @@ describe('participantWithdrawalForm Logic', () => {
             monthSelect.dispatchEvent(new window.Event('change'));
             document.getElementById('causeOfDeathDay').value = '15';
             document.getElementById('causeOfDeathYear').value = '2024';
-            document.getElementById('baselineBloodDonationCheck').checked = true;
+            document.querySelector(`#formMainPage [data-optionkey="${fieldMapping.spouse}"]`).checked = true;
 
             document.getElementById('submit').click();
             await asyncHandlerTracker.allSettled();
