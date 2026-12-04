@@ -19,7 +19,8 @@
     "firebaseui": "readonly",
     "google": "readonly",
     "workbox": "readonly",
-    "importScripts": "readonly"
+    "importScripts": "readonly",
+    "DOMPurify": "readonly"
   },
   "rules": {
   },
