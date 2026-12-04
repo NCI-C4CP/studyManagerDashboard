@@ -744,7 +744,7 @@ export const reloadParticipantWithFollowups = async (participant) => {
     }
 };
 
-export const PARTICIPANT_REFRESH_WARNING = 'Saved. Reopen the participant to refresh follow-up data.';
+export const PARTICIPANT_REFRESH_WARNING = 'Saved. Follow-up information could not be loaded. Reopen the participant to refresh it.';
 
 // An empty array is a confirmed lookup; a missing array means enrichment was unavailable.
 export const notifyParticipantUpdate = (participant, successMessage, timeout) => {

@@ -574,7 +574,7 @@ describe('participantWithdrawalForm Logic', () => {
                 expect(document.querySelector('.alert-success')?.textContent).toContain('Withdrawal processed successfully.');
                 expect(document.querySelector('.alert-warning')).toBeNull();
             } else {
-                expect(document.querySelector('.alert-warning')?.textContent).toContain('Saved. Reopen the participant to refresh follow-up data.');
+                expect(document.querySelector('.alert-warning')?.textContent).toContain('Saved. Follow-up information could not be loaded. Reopen the participant to refresh it.');
                 expect(document.querySelector('.alert-success')).toBeNull();
             }
         });

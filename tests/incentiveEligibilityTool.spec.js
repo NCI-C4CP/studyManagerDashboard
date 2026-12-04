@@ -115,7 +115,7 @@ describe('incentiveEligibilityTool', () => {
         expect(document.getElementById('dateOfEligibilityText').textContent).toContain('01/02/2024');
         expect(document.getElementById('incentiveStatusText').textContent).toContain('Status: Eligible');
         if (reloadFails) {
-            expect(document.querySelector('.alert-warning')?.textContent).toContain('Saved. Reopen the participant to refresh follow-up data.');
+            expect(document.querySelector('.alert-warning')?.textContent).toContain('Saved. Follow-up information could not be loaded. Reopen the participant to refresh it.');
             expect(document.querySelector('.alert-success')).toBeNull();
         } else {
             expect(document.querySelector('.alert-success')?.textContent).toContain('Participant incentive eligibility status updated successfully!');

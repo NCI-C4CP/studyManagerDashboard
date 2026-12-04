@@ -150,7 +150,7 @@ describe('surveyResetTool', () => {
             expect(await searchState.getSearchMetadata()).toMatchObject({ searchType: 'lookup', token: participant.token });
             expect(document.getElementById('submitButton').disabled).toBe(true);
             if (reloadFails) {
-                expect(document.querySelector('.alert-warning')?.textContent).toContain('Saved. Reopen the participant to refresh follow-up data.');
+                expect(document.querySelector('.alert-warning')?.textContent).toContain('Saved. Follow-up information could not be loaded. Reopen the participant to refresh it.');
                 expect(document.querySelector('.alert-success')).toBeNull();
             } else {
                 expect(document.querySelector('.alert-success')?.textContent).toContain('Survey has been successfully reset!');

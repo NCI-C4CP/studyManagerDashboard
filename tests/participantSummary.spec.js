@@ -499,7 +499,7 @@ describe('participantSummary', () => {
         expect(followupSurveyRow()?.textContent).not.toContain('Submitted');
       }
       if (unavailable) {
-        expect(document.querySelector('.alert-warning')?.textContent).toContain('Saved. Reopen the participant to refresh follow-up data.');
+        expect(document.querySelector('.alert-warning')?.textContent).toContain('Saved. Follow-up information could not be loaded. Reopen the participant to refresh it.');
         expect(document.querySelector('.alert-success')).toBeNull();
       } else {
         expect(document.querySelector('.alert-success')?.textContent).toContain('Success! Participant Reset.');
@@ -572,7 +572,7 @@ describe('participantSummary', () => {
         expect(document.querySelector('.row-color-followup-light')).toBeNull();
         const warningMessage = mode === 'http-error'
           ? 'Date override saved, but the displayed participant information may be out of date. Reopen the participant to refresh it.'
-          : 'Saved. Reopen the participant to refresh follow-up data.';
+          : 'Saved. Follow-up information could not be loaded. Reopen the participant to refresh it.';
         expect(document.querySelector('.alert-warning')?.textContent).toContain(warningMessage);
         expect(document.querySelector('.alert-success')).toBeNull();
       }
