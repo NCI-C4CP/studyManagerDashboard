@@ -1,13 +1,17 @@
-import { setupTestSuite, createMockParticipant, waitForAsyncTasks } from './helpers.js';
+import { setupTestSuite, createMockParticipant, trackAsyncEventHandlers, mockApi, jsonResponse, expectConsole } from './helpers.js';
 import fieldMapping from '../src/fieldToConceptIdMapping.js';
 import { 
     renderWithdrawalForm, 
     autoSelectOptions, 
     processRefusalWithdrawalResponses,
+    reasonForRefusalPage,
+    causeOfDeathPage,
     validateDate
 } from '../src/participantWithdrawalForm.js';
-import { participantState, uiState } from '../src/stateManager.js';
+import { participantState, roleState, searchState, uiState } from '../src/stateManager.js';
 import { renderRefusalOptions } from '../src/participantWithdrawalRender.js';
+import { renderParticipantTabs } from '../src/participantTabs.js';
+import { baseAPI } from '../src/utils.js';
 
 describe('participantWithdrawalForm Logic', () => {
     let firebaseStub;
@@ -310,17 +314,18 @@ describe('participantWithdrawalForm Logic', () => {
         });
     });
 
-    describe('Payload Construction (processRefusalWithdrawalResponses)', () => {
-        const mockCheckbox = (conceptId, value = 'Some Option') => ({
-            dataset: { optionkey: conceptId.toString() },
-            value: value
-        });
+    const mockCheckbox = (conceptId, value = 'Some Option') => ({
+        dataset: { optionkey: conceptId.toString() },
+        value: value
+    });
 
-        const mockRadio = (conceptId, type = 'radio', value = 'Some Option') => ({
-            dataset: { optionkey: conceptId.toString() },
-            type,
-            value
-        });
+    const mockRadio = (conceptId, type = 'radio', value = 'Some Option') => ({
+        dataset: { optionkey: conceptId.toString() },
+        type,
+        value
+    });
+
+    describe('Payload Construction (processRefusalWithdrawalResponses)', () => {
 
         beforeEach(async () => {
             const participant = createMockParticipant();
@@ -491,6 +496,181 @@ describe('participantWithdrawalForm Logic', () => {
             
             // Expect whoRequested to be present.
             expect(result[fieldMapping.whoRequested]).not.toBeNull();
+        });
+    });
+
+    describe('Submission (reasonForRefusalPage)', () => {
+        let asyncHandlerTracker;
+
+        beforeEach(() => {
+            asyncHandlerTracker = trackAsyncEventHandlers();
+        });
+
+        afterEach(async () => {
+            try {
+                await asyncHandlerTracker?.allSettled();
+            } finally {
+                asyncHandlerTracker?.restore();
+                asyncHandlerTracker = null;
+            }
+        });
+
+        const buildWithdrawalParticipant = (overrides = {}) => createMockParticipant('withdrawal-uid', {
+            token: 'withdrawal-token',
+            [fieldMapping.verifiedFlag]: fieldMapping.verified,
+            [fieldMapping.consentFlag]: fieldMapping.yes,
+            [fieldMapping.consentVersion]: 'HP_consent_V0.02_Eng',
+            [fieldMapping.hipaaFlag]: fieldMapping.yes,
+            [fieldMapping.hipaaVersion]: 'HP_HIPAA_V1.0_Eng',
+            ...overrides,
+        });
+
+        const setupSubmissionPage = async (participant, renderPage = () => reasonForRefusalPage(
+            [mockCheckbox(fieldMapping.refusedBlood, 'Baseline Blood Donation')],
+            [mockRadio(fieldMapping.requestParticipant)],
+            '//',
+        )) => {
+            await roleState.setRoleFlags({ isParent: true, helpDesk: false, coordinatingCenter: false });
+            await participantState.setParticipant(participant);
+            await searchState.setSearchResults({ searchType: 'lookup', token: participant.token }, [participant]);
+            document.body.innerHTML = `
+                <div id="alert_placeholder"></div>
+                ${renderParticipantTabs(participant, 'withdrawal')}
+                <div id="formMainPage"></div>
+            `;
+            renderPage();
+        };
+
+        it.each([true, false])('submits withdrawal, invalidates search cache, navigates to summary, and notifies when follow-ups loaded is %s', async (followupsLoaded) => {
+            const participant = buildWithdrawalParticipant();
+            const updatedParticipant = buildWithdrawalParticipant({
+                [fieldMapping.participationStatus]: fieldMapping.refusedSome,
+                ...(followupsLoaded ? { followups: [] } : {}),
+            });
+            await setupSubmissionPage(participant);
+
+            const fetchSpy = mockApi({
+                'POST updateParticipantData': () => jsonResponse({ code: 200 }),
+                'GET getFilteredParticipants': () => jsonResponse({ code: 200, data: [updatedParticipant] }),
+                'GET retrievePhysicalActivityReport': () => jsonResponse({ code: 200, data: [] }),
+            });
+
+            document.getElementById('submit').click();
+            await asyncHandlerTracker.allSettled();
+
+            expect(fetchSpy).toHaveBeenCalledWith(
+                `${baseAPI}/dashboard?api=updateParticipantData`,
+                expect.objectContaining({ method: 'POST' }),
+            );
+            expect(fetchSpy).toHaveBeenCalledWith(
+                `${baseAPI}/dashboard?api=getFilteredParticipants&token=${participant.token}`,
+                expect.objectContaining({ method: 'GET' }),
+            );
+            expect(searchState.getSearchResults()).toBeNull();
+            expect(await searchState.getSearchMetadata()).toMatchObject({ searchType: 'lookup', token: participant.token });
+            expect(participantState.getParticipant()).toEqual(updatedParticipant);
+            expect(window.location.hash).toBe('#participantDetails/summary');
+            if (followupsLoaded) {
+                expect(document.querySelector('.alert-success')?.textContent).toContain('Withdrawal processed successfully.');
+                expect(document.querySelector('.alert-warning')).toBeNull();
+            } else {
+                expect(document.querySelector('.alert-warning')?.textContent).toContain('Saved. Reopen the participant to refresh follow-up data.');
+                expect(document.querySelector('.alert-success')).toBeNull();
+            }
+        });
+
+        it.each(['api-error', 'empty', 'multiple'])('invalidates search cache and warns when post-save lookup returns %s', async (mode) => {
+            const participant = buildWithdrawalParticipant();
+            const otherParticipant = createMockParticipant('other-uid');
+            await setupSubmissionPage(participant);
+
+            mockApi({
+                'POST updateParticipantData': () => jsonResponse({ code: 200 }),
+                'GET getFilteredParticipants': () => mode === 'api-error'
+                    ? jsonResponse({ message: 'Lookup unavailable' }, { status: 503 })
+                    : jsonResponse({ code: 200, data: mode === 'empty' ? [] : [otherParticipant, participant] }),
+            });
+            const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+            expectConsole('error', /^Error refreshing participant in sendRefusalWithdrawalResponses: Error:/);
+
+            document.getElementById('submit').click();
+            await asyncHandlerTracker.allSettled();
+
+            expect(searchState.getSearchResults()).toBeNull();
+            expect(await searchState.getSearchMetadata()).toMatchObject({ searchType: 'lookup', token: participant.token });
+            expect(participantState.getParticipant()).toEqual(participant);
+            expect(alertSpy).toHaveBeenCalledExactlyOnceWith(
+                'The refusal/withdrawal was saved, but refreshing the participant information failed. Participant data displayed may be stale.',
+            );
+        });
+
+        it.each([
+            ['HTTP 500', () => jsonResponse({ message: 'Write failed' }, { status: 500 })],
+            ['HTTP 200 with error code', () => jsonResponse({ code: 400, message: 'Rejected' })],
+        ])('keeps cached search results when updateParticipantData fails with %s', async (_label, responseFactory) => {
+            const participant = buildWithdrawalParticipant();
+            await setupSubmissionPage(participant);
+
+            const fetchSpy = mockApi({
+                'POST updateParticipantData': responseFactory,
+            });
+            const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+            expectConsole('error', /^Error in sendRefusalWithdrawalResponses: Error: Error updating participant data/);
+
+            document.getElementById('submit').click();
+            await asyncHandlerTracker.allSettled();
+
+            expect(searchState.getSearchResults()).toEqual([participant]);
+            expect(fetchSpy.mock.calls.some(([url]) => url.includes('api=getFilteredParticipants'))).toBe(false);
+            expect(alertSpy).toHaveBeenCalledExactlyOnceWith('Error: Error updating participant data');
+        });
+
+        it('validates date and submits deceased report via causeOfDeathPage', async () => {
+            const participant = buildWithdrawalParticipant();
+            const updatedParticipant = buildWithdrawalParticipant({
+                [fieldMapping.participantDeceased]: fieldMapping.yes,
+                [fieldMapping.participationStatus]: fieldMapping.deceased,
+                followups: [],
+            });
+            await setupSubmissionPage(participant, () => causeOfDeathPage([
+                mockCheckbox(fieldMapping.participantDeceased, 'Participant Deceased'),
+            ]));
+
+            const fetchSpy = mockApi({
+                'POST updateParticipantData': () => jsonResponse({ code: 200 }),
+                'GET getFilteredParticipants': () => jsonResponse({ code: 200, data: [updatedParticipant] }),
+                'GET retrievePhysicalActivityReport': () => jsonResponse({ code: 200, data: [] }),
+            });
+
+            document.getElementById('submit').click();
+            await asyncHandlerTracker.allSettled();
+
+            expect(document.getElementById('causeOfDeathMonth').classList.contains('is-invalid')).toBe(true);
+            expect(fetchSpy).not.toHaveBeenCalled();
+            expect(searchState.getSearchResults()).toEqual([participant]);
+
+            const monthSelect = document.getElementById('causeOfDeathMonth');
+            monthSelect.value = '05';
+            monthSelect.dispatchEvent(new window.Event('change'));
+            document.getElementById('causeOfDeathDay').value = '15';
+            document.getElementById('causeOfDeathYear').value = '2024';
+            document.getElementById('baselineBloodDonationCheck').checked = true;
+
+            document.getElementById('submit').click();
+            await asyncHandlerTracker.allSettled();
+
+            const [, postOptions] = fetchSpy.mock.calls.find(([url]) => url.includes('api=updateParticipantData'));
+            const [payloadItem] = JSON.parse(postOptions.body).data;
+            expect(payloadItem).toMatchObject({
+                token: participant.token,
+                [fieldMapping.participantDeceased]: fieldMapping.yes,
+                [fieldMapping.participationStatus]: fieldMapping.deceased,
+                [fieldMapping.sourceOfDeath]: fieldMapping.spouse,
+                [fieldMapping.dateOfDeath]: '05/15/2024',
+            });
+            expect(searchState.getSearchResults()).toBeNull();
+            expect(window.location.hash).toBe('#participantDetails/summary');
+            expect(document.querySelector('.alert-success')?.textContent).toContain('Withdrawal processed successfully.');
         });
     });
 });

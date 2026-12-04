@@ -1510,4 +1510,48 @@ describe('four-month survey summary', () => {
     });
     expect(cells(startedBeforeWithdrawal)).toEqual(expect.arrayContaining(['A1', 'Oral & Gut Health', 'Started', '01/20/2026']));
   });
+
+  it('hides unstarted 4-month rows with missing or invalid eligibilityStartAt while preserving started or submitted rows', () => {
+    [undefined, null, 'not-a-date'].forEach((eligibilityStartAt) => {
+      const activity = {
+        [f.activityRound]: 'A1',
+        [f.activityType]: f.oralGutHealthSurvey,
+        ...(eligibilityStartAt !== undefined ? { [f.eligibilityStartAt]: eligibilityStartAt } : {}),
+      };
+      expect(followupSummaryRows({ followups: [activity] })).toBe('');
+    });
+
+    const startedWithoutOpenDate = followupSummaryRows({
+      followups: [{
+        [f.activityRound]: 'A1',
+        [f.activityType]: f.oralGutHealthSurvey,
+        surveyTracking: [{ [f.surveyType]: f.oralGutHealthSurvey, [f.surveyStatus]: fieldMapping.started, [f.surveyStartedAt]: '2026-01-20T17:00:00Z' }],
+      }, {
+        [f.activityRound]: 'A2',
+        [f.activityType]: f.abridgedCovidSurvey,
+        surveyTracking: [{ [f.surveyType]: f.abridgedCovidSurvey, [f.surveyStatus]: fieldMapping.submitted, [f.surveySubmittedAt]: '2026-02-20T17:00:00Z' }],
+      }],
+    });
+    expect(cells(startedWithoutOpenDate)).toEqual(expect.arrayContaining(['A1', 'Oral & Gut Health', 'Started', '01/20/2026']));
+    expect(cells(startedWithoutOpenDate)).toEqual(expect.arrayContaining(['A2', 'Abridged COVID', 'Submitted', '02/20/2026']));
+  });
+
+  it('renders N/A date when started or submitted 4-month survey timestamps are missing', () => {
+    const html = followupSummaryRows({
+      followups: [{
+        [f.activityRound]: 'A1',
+        [f.activityType]: f.oralGutHealthSurvey,
+        [f.eligibilityStartAt]: '2026-01-01T00:00:00Z',
+        surveyTracking: [{ [f.surveyType]: f.oralGutHealthSurvey, [f.surveyStatus]: fieldMapping.started }],
+      }, {
+        [f.activityRound]: 'A2',
+        [f.activityType]: f.abridgedCovidSurvey,
+        [f.eligibilityStartAt]: '2026-01-01T00:00:00Z',
+        surveyTracking: [{ [f.surveyType]: f.abridgedCovidSurvey, [f.surveyStatus]: fieldMapping.submitted }],
+      }],
+    });
+
+    expect(cells(html)).toEqual(expect.arrayContaining(['A1', 'Oral & Gut Health', 'Survey', '4-mo', 'Started', 'N/A']));
+    expect(cells(html)).toEqual(expect.arrayContaining(['A2', 'Abridged COVID', 'Survey', '4-mo', 'Submitted', 'N/A']));
+  });
 });

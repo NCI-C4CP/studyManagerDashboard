@@ -572,7 +572,7 @@ export const followupSummaryRows = (participant) => {
             // (withdrawal / data destruction) before the survey ever opened.
             if (!hasProgress) {
                 const opensAt = Date.parse(activity[fieldMapping.followups.eligibilityStartAt]);
-                if (Number.isFinite(opensAt) && opensAt > Date.now()) return '';
+                if (!Number.isFinite(opensAt) || opensAt > Date.now()) return '';
                 const endedParticipation = participant[fieldMapping.withdrawConsent] === fieldMapping.yes
                     || participant[fieldMapping.destroyData] === fieldMapping.yes
                     || participant[fieldMapping.dataHasBeenDestroyed] === fieldMapping.yes;
