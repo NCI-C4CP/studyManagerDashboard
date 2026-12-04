@@ -206,8 +206,8 @@ export const renderRefusalOptions = () => {
 export const renderCauseOptions = () => {
     const template = `
             <div>
-                    <span> Date of Death:
-                    <div class="row mb-3">
+                <span><b> Date of Death:</b></span>
+                <div class="row mb-3">
                     <label class="col-md-4 col-form-label">Month</label>
                     <div class="col-md-4">
                     <select id="causeOfDeathMonth" class="form-select required-field" data-error-required='Please select your Month.'>
@@ -230,56 +230,55 @@ export const renderCauseOptions = () => {
                 <div class="row mb-3">
                     <label class="col-md-4 col-form-label">Day</label>
                     <div class="col-md-4">
-                    <select class="form-select required-field" data-error-required='Please select your day.' id="causeOfDeathDay"></select>
+                        <select class="form-select required-field" data-error-required='Please select your day.' id="causeOfDeathDay"></select>
                     </div>
                 </div>
                 <div class="row mb-3">
                     <label class="col-md-4 col-form-label">Year</label>
                     <div class="col-md-4">
-                    <input type="text" class="form-control required-field input-validation" data-error-required='Please select your year.'
-                    data-validation-pattern="year" data-error-validation="Your year must contain four digits in the YYYY format." maxlength="4" id="causeOfDeathYear" list="yearsOption" title="Year, must be in 1900s" Placeholder="Enter year">
-                    <datalist id="yearsOption"></datalist>
+                        <input type="text" class="form-control required-field input-validation" data-error-required='Please select your year.'
+                        data-validation-pattern="year" data-error-validation="Your year must contain four digits in the YYYY format." maxlength="4" id="causeOfDeathYear" list="yearsOption" title="Year, must be in 1900s" Placeholder="Enter year">
+                        <datalist id="yearsOption"></datalist>
                     </div>
                 </div>
-                    </span>
-                    <br />
-                    <span><b> Source of Report:​ </b></span>
-                    <div class="form-check">
-                        <input class="form-check-input" type="checkbox" name="options" value="Spouse/partner" 
-                        data-optionkey=${fieldMapping.spouse} id="baselineBloodDonationCheck">
-                        <label class="form-check-label" for="baselineBloodDonationCheck">
-                            Spouse/partner​
-                        </label>
-                    </div>
-                    <div class="form-check">
-                        <input class="form-check-input" type="checkbox" name="options" value="Child​" 
-                        data-optionkey=${fieldMapping.child} id="baselineUrineDonationCheck">
-                        <label class="form-check-label" for="baselineUrineDonationCheck">
-                            Child​
-                        </label>
-                    </div>
-                    <div class="form-check">
-                        <input class="form-check-input" type="checkbox" name="options" value="Other relative or proxy" 
-                        data-optionkey=${fieldMapping.otherRelative} id="baselineMouthwashDonationCheck">
-                        <label class="form-check-label" for="baselineMouthwashDonationCheck">
-                            Other relative or proxy​
-                        </label>
-                    </div>
-                    <div class="form-check">
-                        <input class="form-check-input" type="checkbox" name="options" value="IHCS Staff" 
-                        data-optionkey=${fieldMapping.ihcsStaff} id="baselineSpecimenSurveyCheck">
-                        <label class="form-check-label" for="baselineSpecimenSurveyCheck">
-                            IHCS Staff​
-                        </label>
-                    </div>
-                    <div class="form-check">
-                        <input class="form-check-input" type="checkbox" name="options" value="Other" 
-                        data-optionkey=${fieldMapping.other} id="allFutureSurveysCheck">
-                        <label class="form-check-label" for="allFutureSurveysCheck">
-                            Other
-                        </label>
-                    </div>
-             </div>
+                <br />
+                <span><b> Source of Report:​ </b></span>
+                <div class="form-check">
+                    <input class="form-check-input" type="radio" name="reportOfDeathOptions" value="Spouse/partner" 
+                    data-optionkey=${fieldMapping.spouse} id="reportOfDeathSpouse">
+                    <label class="form-check-label" for="reportOfDeathSpouse">
+                        Spouse/partner​
+                    </label>
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="radio" name="reportOfDeathOptions" value="Child​" 
+                    data-optionkey=${fieldMapping.child} id="reportOfDeathChild">
+                    <label class="form-check-label" for="reportOfDeathChild">
+                        Child​
+                    </label>
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="radio" name="reportOfDeathOptions" value="Other relative or proxy" 
+                    data-optionkey=${fieldMapping.otherRelative} id="reportOfDeathOtherRelative">
+                    <label class="form-check-label" for="reportOfDeathOtherRelative">
+                        Other relative or proxy​
+                    </label>
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="radio" name="reportOfDeathOptions" value="IHCS Staff" 
+                    data-optionkey=${fieldMapping.ihcsStaff} id="reportOfDeathIHCSStaff">
+                    <label class="form-check-label" for="reportOfDeathIHCSStaff">
+                        IHCS Staff​
+                    </label>
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="radio" name="reportOfDeathOptions" value="Other" 
+                    data-optionkey=${fieldMapping.other} id="reportOfDeathOther">
+                    <label class="form-check-label" for="reportOfDeathOther">
+                        Other
+                    </label>
+                </div>
+            </div>
             <div style="display:inline-block; margin-top:20px;">
                 <button type="button" id="backToPrevPage" class="btn btn-primary">Previous</button>
                 <button type="button" id="submit" class="btn btn-success">Submit</button>
