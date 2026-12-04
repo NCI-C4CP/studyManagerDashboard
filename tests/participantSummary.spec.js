@@ -113,7 +113,7 @@ describe('participantSummary', () => {
     expect(html).toContain('downloadPhysActReport');
   });
 
-  it('renders follow-up rows after all existing summary rows', async () => {
+  it('renders follow-up rows after reports and above data destruction', async () => {
     const participant = buildSummaryParticipant({
       [fieldMapping.destroyData]: fieldMapping.yes,
       [fieldMapping.signedDataDestroy]: fieldMapping.yes,
@@ -132,7 +132,7 @@ describe('participantSummary', () => {
     const followupIndex = html.indexOf('<td>A1</td>');
 
     expect(followupIndex).toBeGreaterThan(html.indexOf('downloadPhysActReport'));
-    expect(followupIndex).toBeGreaterThan(html.indexOf('Data Destroy Form'));
+    expect(followupIndex).toBeLessThan(html.indexOf('Data Destroy Form'));
   });
 
   describe('hipaaRevocation template states', () => {
@@ -579,7 +579,7 @@ describe('participantSummary', () => {
       expect(document.querySelector('.alert-danger')).toBeNull();
     });
     it('reports a failed test data write without attempting a participant reload', async () => {
-      const participant = buildSummaryParticipant();
+      const participant = buildSummaryParticipant({ followups: [] });
       await participantState.setParticipant(participant);
       await searchState.setSearchResults({ searchType: 'lookup', token: participant.token }, [participant]);
       const cachedReports = { physActReport: { [`d_${fieldMapping.reports.physicalActivity.reportTS}`]: '2024-03-01T00:00:00Z' } };

@@ -1237,5 +1237,21 @@ describe('participantCommons - Bubble Filter Functionality', () => {
       
       uiState.clear();
     });
+
+    it('omits Flag COV Surv from bubble filters and strips saved numeric or string covidFlag selections', async () => {
+      expect(bubbleFieldMap.has(fieldMapping.covidFlag)).toBe(false);
+
+      const html = renderTable([createMockParticipant('cov-flag-test')], 'participantLookup');
+      expect(html).not.toContain('Flag COV Surv');
+      expect(html).not.toContain(`data-column="${fieldMapping.covidFlag}"`);
+
+      await uiState.updateActiveColumns([...defaultColumnKeys, fieldMapping.covidFlag]);
+      expect(getActiveColumns()).not.toContain(fieldMapping.covidFlag);
+
+      await uiState.updateActiveColumns([String(fieldMapping.covidFlag), 'token']);
+      expect(getActiveColumns()).toEqual(['token']);
+
+      uiState.clear();
+    });
   });
 });

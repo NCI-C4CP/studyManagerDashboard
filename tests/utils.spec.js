@@ -1,4 +1,4 @@
-import { resolveBaseAPI, getParticipantByToken, triggerNotificationBanner, escapeHTML } from '../src/utils.js';
+import { resolveBaseAPI, getParticipantByToken, triggerNotificationBanner, escapeHTML, getFirstSscRound } from '../src/utils.js';
 import fieldMapping from '../src/fieldToConceptIdMapping.js';
 import {
   installFirebaseStub,
@@ -109,6 +109,25 @@ describe('utils', () => {
       triggerNotificationBanner('<i>Line 1</i><br><b>Line 2</b>', 'warning');
       const alert = document.querySelector('.alert-warning');
       expect(alert.innerHTML).toContain('&lt;i&gt;Line 1&lt;/i&gt;<br>&lt;b&gt;Line 2&lt;/b&gt;');
+    });
+  });
+
+  describe('getFirstSscRound', () => {
+    it('ignores malformed SSC rounds and returns the lowest numeric A# round ahead of A10', () => {
+      const f = fieldMapping.followups;
+      expect(getFirstSscRound({
+        followups: [
+          { [f.activityType]: f.SSC, [f.activityRound]: undefined },
+          { [f.activityType]: f.SSC, [f.activityRound]: 'A0' },
+          { [f.activityType]: f.SSC, [f.activityRound]: 'invalid' },
+          { [f.activityType]: f.SSC, [f.activityRound]: 'A10' },
+          { [f.activityType]: f.oralGutHealthSurvey, [f.activityRound]: 'A1' },
+          { [f.activityType]: f.SSC, [f.activityRound]: 'A3' },
+        ],
+      })).toBe('A3');
+      expect(getFirstSscRound({
+        followups: [{ [f.activityType]: f.SSC, [f.activityRound]: 'invalid' }],
+      })).toBeNull();
     });
   });
 });

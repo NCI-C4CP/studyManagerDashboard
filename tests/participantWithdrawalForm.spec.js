@@ -41,6 +41,7 @@ describe('participantWithdrawalForm Logic', () => {
             await participantState.setParticipant(createMockParticipant('followup-eligible', {
                 followup: {
                     eligible: true,
+                    [fieldMapping.followups.activityType]: fieldMapping.followups.SSC,
                     [fieldMapping.followups.activityRound]: 'A1',
                 },
             }));
@@ -61,7 +62,7 @@ describe('participantWithdrawalForm Logic', () => {
             expect(currentRoundOption).not.toBeNull();
             expect(currentRoundOption.disabled).toBe(false);
             expect(currentRoundOption.dataset.optionkey)
-                .toBe(String(fieldMapping.currentRoundCollection.A1.refusal));
+                .toBe(String(fieldMapping.currentRoundCollection.firstSsc.refusal));
             expect(currentRoundOption.nextElementSibling.textContent).toContain('Current Round of Site Specimen Collection (A1)');
             const specimenOptionIds = Array.from(document.querySelectorAll('input[name="options"]'))
                 .map(option => option.id);
@@ -69,12 +70,22 @@ describe('participantWithdrawalForm Logic', () => {
                 .toBeLessThan(specimenOptionIds.indexOf('allFutureSpecimensCheck'));
         });
 
-        it('uses the currently eligible activity from the SMDB followups array', async () => {
+        it('ignores 4-month surveys and targets the participant first SSC round even when assigned at A3', async () => {
+            vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2020-05-01T12:00:00Z'));
             await participantState.setParticipant(createMockParticipant('smdb-followups', {
                 followups: [{
+                    [fieldMapping.followups.activityType]: fieldMapping.followups.abridgedCovidSurvey,
                     [fieldMapping.followups.activityRound]: 'A1',
-                    [fieldMapping.followups.eligibilityStartAt]: '2020-01-01T00:00:00Z',
-                    [fieldMapping.followups.eligibilityEndAt]: '2030-01-01T00:00:00Z',
+                    [fieldMapping.followups.eligibilityStartAt]: '2019-01-01T00:00:00-05:00',
+                }, {
+                    [fieldMapping.followups.activityType]: fieldMapping.followups.oralGutHealthSurvey,
+                    [fieldMapping.followups.activityRound]: 'A2',
+                    [fieldMapping.followups.eligibilityStartAt]: '2019-01-01T00:00:00-05:00',
+                }, {
+                    [fieldMapping.followups.activityType]: fieldMapping.followups.SSC,
+                    [fieldMapping.followups.activityRound]: 'A3',
+                    [fieldMapping.followups.eligibilityStartAt]: '2019-12-31T00:00:00-05:00',
+                    [fieldMapping.followups.eligibilityEndAt]: '2020-12-30T23:59:59-05:00',
                 }],
             }));
 
@@ -84,8 +95,26 @@ describe('participantWithdrawalForm Logic', () => {
                 expect(document.getElementById(id).disabled).toBe(true);
             });
             expect(document.getElementById('initialSurveyCheck').disabled).toBe(false);
-            expect(document.getElementById('currentRoundSiteSpecimenCollectionCheck')
-                .nextElementSibling.textContent).toContain('Current Round of Site Specimen Collection (A1)');
+            const checkbox = document.getElementById('currentRoundSiteSpecimenCollectionCheck');
+            expect(checkbox.dataset.optionkey).toBe(String(fieldMapping.currentRoundCollection.firstSsc.refusal));
+            expect(checkbox.nextElementSibling.textContent).toContain('Current Round of Site Specimen Collection (A3)');
+        });
+
+        it('keeps Baseline activities selectable when only 4-month survey activities exist', async () => {
+            await participantState.setParticipant(createMockParticipant('survey-only-participant', {
+                followups: [{
+                    [fieldMapping.followups.activityType]: fieldMapping.followups.oralGutHealthSurvey,
+                    [fieldMapping.followups.activityRound]: 'A1',
+                    [fieldMapping.followups.eligibilityStartAt]: '2020-01-01T00:00:00Z',
+                }],
+            }));
+
+            document.body.innerHTML = renderWithdrawalForm();
+
+            baselineOptionIds.forEach(id => {
+                expect(document.getElementById(id).disabled).toBe(false);
+            });
+            expect(document.getElementById('currentRoundSiteSpecimenCollectionCheck')).toBeNull();
         });
 
         it('keeps Baseline activities selectable when there is no eligible follow-up activity', async () => {
@@ -104,16 +133,77 @@ describe('participantWithdrawalForm Logic', () => {
             expect(document.getElementById('currentRoundSiteSpecimenCollectionCheck')).toBeNull();
         });
 
-        it('does not render a current-round refusal without configured concept IDs', async () => {
+        it('omits the first-SSC refusal checkbox on a subsequent SSC round (A4 after A3)', async () => {
+            vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2023-05-01T12:00:00Z'));
+            await participantState.setParticipant(createMockParticipant('second-ssc', {
+                followups: [{
+                    [fieldMapping.followups.activityType]: fieldMapping.followups.SSC,
+                    [fieldMapping.followups.activityRound]: 'A3',
+                    [fieldMapping.followups.eligibilityStartAt]: '2019-12-31T00:00:00-05:00',
+                    [fieldMapping.followups.eligibilityEndAt]: '2020-12-30T23:59:59-05:00',
+                }, {
+                    [fieldMapping.followups.activityType]: fieldMapping.followups.SSC,
+                    [fieldMapping.followups.activityRound]: 'A4',
+                    [fieldMapping.followups.eligibilityStartAt]: '2022-12-31T00:00:00-05:00',
+                    [fieldMapping.followups.eligibilityEndAt]: '2023-12-30T23:59:59-05:00',
+                }],
+            }));
+
+            document.body.innerHTML = renderWithdrawalForm();
+
+            expect(document.getElementById('currentRoundSiteSpecimenCollectionCheck')).toBeNull();
+        });
+
+        it('omits the current-round refusal for an unmapped round without full followups history', async () => {
             await participantState.setParticipant(createMockParticipant('unmapped-round', {
                 followup: {
                     eligible: true,
+                    [fieldMapping.followups.activityType]: fieldMapping.followups.SSC,
                     [fieldMapping.followups.activityRound]: 'A2',
                 },
             }));
 
             document.body.innerHTML = renderWithdrawalForm();
 
+            expect(document.getElementById('currentRoundSiteSpecimenCollectionCheck')).toBeNull();
+        });
+
+        it('disables Baseline specimen options during an active ABC round while omitting first-SSC refusal', async () => {
+            vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-05-01T12:00:00Z'));
+            const f = fieldMapping.followups;
+            await participantState.setParticipant(createMockParticipant('abc-a1', {
+                followups: [
+                    {
+                        [f.activityType]: f.ABC,
+                        [f.activityRound]: 'A1',
+                        [f.eligibilityStartAt]: '2026-01-01T00:00:00-05:00',
+                        [f.eligibilityEndAt]: '2027-01-01T00:00:00-05:00',
+                    },
+                    { [f.activityType]: f.oralGutHealthSurvey, [f.activityRound]: 'A2', [f.eligibilityStartAt]: '2026-06-01T00:00:00-04:00' },
+                    { [f.activityType]: f.SSC, [f.activityRound]: 'A3', [f.eligibilityStartAt]: '2027-05-01T00:00:00-04:00', [f.eligibilityEndAt]: '2028-05-01T00:00:00-04:00' },
+                ],
+            }));
+
+            document.body.innerHTML = renderWithdrawalForm();
+
+            baselineOptionIds.forEach(id => expect(document.getElementById(id).disabled).toBe(true));
+            expect(document.getElementById('currentRoundSiteSpecimenCollectionCheck')).toBeNull();
+        });
+
+        it('uses numeric A# ordering so A2 (not A10) is recognized as the first SSC round', async () => {
+            vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2030-05-01T12:00:00Z'));
+            const f = fieldMapping.followups;
+            await participantState.setParticipant(createMockParticipant('ssc-a10-after-a2', {
+                followups: [
+                    { [f.activityType]: f.SSC, [f.activityRound]: 'A2', [f.eligibilityStartAt]: '2025-01-01T00:00:00-05:00', [f.eligibilityEndAt]: '2026-01-01T00:00:00-05:00' },
+                    { [f.activityType]: f.oralGutHealthSurvey, [f.activityRound]: 'A9', [f.eligibilityStartAt]: '2025-06-01T00:00:00-04:00' },
+                    { [f.activityType]: f.SSC, [f.activityRound]: 'A10', [f.eligibilityStartAt]: '2030-01-01T00:00:00-05:00', [f.eligibilityEndAt]: '2031-01-01T00:00:00-05:00' },
+                ],
+            }));
+
+            document.body.innerHTML = renderWithdrawalForm();
+
+            baselineOptionIds.forEach(id => expect(document.getElementById(id).disabled).toBe(true));
             expect(document.getElementById('currentRoundSiteSpecimenCollectionCheck')).toBeNull();
         });
     });
@@ -311,6 +401,7 @@ describe('participantWithdrawalForm Logic', () => {
                 token: 'followup-payload-token',
                 followup: {
                     eligible: true,
+                    [fieldMapping.followups.activityType]: fieldMapping.followups.SSC,
                     [fieldMapping.followups.activityRound]: 'A1',
                 },
             }));
@@ -332,13 +423,13 @@ describe('participantWithdrawalForm Logic', () => {
             expect(result).toMatchObject({
                 token: 'followup-payload-token',
                 [fieldMapping.refusalOptions]: {
-                    [fieldMapping.currentRoundCollection.A1.refusal]: fieldMapping.yes,
+                    [fieldMapping.currentRoundCollection.firstSsc.refusal]: fieldMapping.yes,
                 },
                 [fieldMapping.noLongerGeographicallyNearCollectionLocation]: fieldMapping.yes,
                 [fieldMapping.participationStatus]: fieldMapping.refusedSome,
             });
-            expect(result).not.toHaveProperty(String(fieldMapping.currentRoundCollection.A1.refusal));
-            expect(result[fieldMapping.currentRoundCollection.A1.refusedAt])
+            expect(result).not.toHaveProperty(String(fieldMapping.currentRoundCollection.firstSsc.refusal));
+            expect(result[fieldMapping.currentRoundCollection.firstSsc.refusedAt])
                 .toMatch(/^\d{4}-\d{2}-\d{2}T/);
         });
 

@@ -1,4 +1,4 @@
-import { formatUTCDate } from './utils.js';
+import { formatUTCDate, getFirstSscRound, isCollectionActivity } from './utils.js';
 import { surveyFlagToDateMapping } from './idsToName.js';
 import fieldMapping from './fieldToConceptIdMapping.js';
 
@@ -162,10 +162,25 @@ export const baselineSSN = (participant) => {
     return getTemplateRow(icon, color, "Baseline", "Survey", "SSN", itemStatus, date, "N/A", "N", "N/A");
 }
 
+const futureSurveysRefused = participant => participant[fieldMapping.refusedAllFutureActivities] === fieldMapping.yes
+        || participant[fieldMapping.refusalOptions]?.[fieldMapping.refusedFutureSurveys] === fieldMapping.yes;
+
 export const baselineCOVIDSurvey = (participant) => {
     const { icon, color, itemStatus, date } = getSurveyStatus(participant, fieldMapping.covidFlag);
-    
-    return getTemplateRow(icon, color, "Baseline", "Survey", "COVID", itemStatus, date, "N/A", "N", "N/A");
+    const hasProgress = [fieldMapping.started, fieldMapping.submitted].includes(participant[fieldMapping.covidFlag]);
+
+    return getTemplateRow(
+        hasProgress ? icon : ICONS.X,
+        hasProgress ? color : COLORS.RED,
+        "Baseline",
+        "Survey",
+        "Standalone COVID (Sunset)",
+        hasProgress ? itemStatus : "Not Eligible",
+        hasProgress ? date : "N/A",
+        "N/A",
+        futureSurveysRefused(participant) ? "Y" : "N",
+        "N/A",
+    );
 }
 
 export const baselineResearchBUMSurvey = (participant) => {
@@ -382,6 +397,18 @@ export const baselinePayment = (participantModule) => {
  * @param {object} participant Participant data enriched with a followups array.
  * @returns {string} Follow-up table rows.
  */
+// activityType CIDs identify standalone four-month surveys.
+const getFourMonthSurveyMeta = (activity) => {
+    const type = activity?.[fieldMapping.followups.activityType];
+    if (type === fieldMapping.followups.abridgedCovidSurvey) {
+        return { label: 'Abridged COVID', surveyType: fieldMapping.followups.abridgedCovidSurvey };
+    }
+    if (type === fieldMapping.followups.oralGutHealthSurvey) {
+        return { label: 'Oral & Gut Health', surveyType: fieldMapping.followups.oralGutHealthSurvey };
+    }
+    return null;
+};
+
 export const followupSummaryRows = (participant) => {
     const followups = participant?.followups || [];
     const {
@@ -411,8 +438,8 @@ export const followupSummaryRows = (participant) => {
         mouthwash: mouthwashTubeConcepts,
     } = fieldMapping.tubeConcepts;
     const activityTypeLabels = { [SSC]: 'SSC', [ABC]: 'ABC' };
-    const areFollowupSurveysRefused = participant[fieldMapping.refusedAllFutureActivities] === fieldMapping.yes
-        || participant[fieldMapping.refusalOptions]?.[fieldMapping.refusedFutureSurveys] === fieldMapping.yes;
+    const areFollowupSurveysRefused = futureSurveysRefused(participant);
+    const firstSscRound = getFirstSscRound(participant);
 
     const renderRow = (rowClass, values) => `
         <tr class="${rowClass}">
@@ -451,7 +478,9 @@ export const followupSummaryRows = (participant) => {
             collectionDate = trackingRecord ? formatUTCDate(trackingRecord[sampleCollectedAt]) : 'N/A';
         }
         const refusalOptions = participant[fieldMapping.refusalOptions];
-        const currentRoundRefusal = fieldMapping.currentRoundCollection[activity[activityRound]]?.refusal;
+        const currentRoundRefusal = activity[activityType] === SSC && activity[activityRound] === firstSscRound
+            ? fieldMapping.currentRoundCollection.firstSsc.refusal
+            : null;
         const isRefused = participant[fieldMapping.refusedAllFutureActivities] === fieldMapping.yes
             || refusalOptions?.[fieldMapping.refusedFutureSamples] === fieldMapping.yes
             || (currentRoundRefusal && refusalOptions?.[currentRoundRefusal] === fieldMapping.yes);
@@ -535,6 +564,31 @@ export const followupSummaryRows = (participant) => {
         const rowClass = roundNumber % 2 === 0
             ? 'row-color-followup-light'
             : 'row-color-followup-dark';
+        const fourMonthSurvey = getFourMonthSurveyMeta(activity);
+        if (fourMonthSurvey) {
+            const progress = activity.surveyTracking?.find(row => row[surveyType] === fourMonthSurvey.surveyType);
+            const hasProgress = [fieldMapping.started, fieldMapping.submitted].includes(progress?.[surveyStatus]);
+            // Hide unopened 4-month rows until eligibilityStartAt, or when participation ended
+            // (withdrawal / data destruction) before the survey ever opened.
+            if (!hasProgress) {
+                const opensAt = Date.parse(activity[fieldMapping.followups.eligibilityStartAt]);
+                if (Number.isFinite(opensAt) && opensAt > Date.now()) return '';
+                const endedParticipation = participant[fieldMapping.withdrawConsent] === fieldMapping.yes
+                    || participant[fieldMapping.destroyData] === fieldMapping.yes
+                    || participant[fieldMapping.dataHasBeenDestroyed] === fieldMapping.yes;
+                if (endedParticipation) {
+                    const endTimestamps = [
+                        participant[fieldMapping.dateWithdrewConsentRequested],
+                        participant[fieldMapping.dateDataDestroyRequested],
+                        participant[fieldMapping.dateDataDestroy],
+                    ].map(Date.parse).filter(Number.isFinite);
+                    const endedAt = endTimestamps.length ? Math.min(...endTimestamps) : NaN;
+                    if (!Number.isFinite(opensAt) || !Number.isFinite(endedAt) || endedAt < opensAt) return '';
+                }
+            }
+            return surveyRow(activity, fourMonthSurvey.label, fourMonthSurvey.surveyType, '4-mo', rowClass);
+        }
+        if (!isCollectionActivity(activity)) return '';
         return [
             sampleRow(activity, typeLabel, bloodTubeConcepts, blood, 'Blood', rowClass),
             sampleRow(activity, typeLabel, urineTubeConcepts, urine, 'Urine', rowClass),

@@ -1,5 +1,5 @@
 import fieldMapping from './fieldToConceptIdMapping.js';
-import { showAnimation, hideAnimation, baseAPI, getIdToken, escapeHTML, triggerNotificationBanner } from './utils.js';
+import { showAnimation, hideAnimation, baseAPI, getIdToken, escapeHTML, triggerNotificationBanner, isCollectionActivity, getFirstSscRound } from './utils.js';
 import { participantState, uiState, invalidateSearchResultsCache } from './stateManager.js';
 import { renderRefusalOptions, renderCauseOptions } from './participantWithdrawalRender.js';
 import { activateTab, loadTabContent, updateHashForTab } from './participantTabs.js';
@@ -11,16 +11,18 @@ export const renderWithdrawalForm = () => {
     const currentFollowup = participant?.followups?.find((activity) => {
         const eligibilityStart = Date.parse(activity[fieldMapping.followups.eligibilityStartAt]);
         const eligibilityEnd = Date.parse(activity[fieldMapping.followups.eligibilityEndAt]);
-        return Number.isFinite(eligibilityStart)
+        return isCollectionActivity(activity) && Number.isFinite(eligibilityStart)
             && Number.isFinite(eligibilityEnd)
             && eligibilityStart <= currentTime
             && currentTime <= eligibilityEnd;
-    }) || (participant?.followup?.eligible ? participant.followup : null);
+    }) || (participant?.followup?.eligible && isCollectionActivity(participant.followup) ? participant.followup : null);
     const baselineActivitiesDisabled = Boolean(currentFollowup);
     const baselineCheckboxDisabledAttribute = baselineActivitiesDisabled ? 'disabled' : '';
     const baselineDisabledLabelClass = baselineActivitiesDisabled ? 'text-grayed-out' : '';
     const currentActivityRound = currentFollowup?.[fieldMapping.followups.activityRound];
-    const currentRoundSpecimenConcepts = fieldMapping.currentRoundCollection[currentActivityRound];
+    const isFirstSsc = currentFollowup?.[fieldMapping.followups.activityType] === fieldMapping.followups.SSC
+        && currentActivityRound === getFirstSscRound(participant);
+    const currentRoundSpecimenConcepts = isFirstSsc ? fieldMapping.currentRoundCollection.firstSsc : null;
     const currentRoundSpecimenOption = baselineActivitiesDisabled && currentRoundSpecimenConcepts
         ? `
                             <input class="form-check-input" name="options" type="checkbox"

@@ -398,7 +398,8 @@ export default
     'refusedFutureSurveys': 867203506,
     'refusedFutureSamples': 352996056,
     currentRoundCollection: {
-        A1: {
+        // First-SSC refusal CIDs apply even when 4-month surveys shift the first SSC round past A1.
+        firstSsc: {
             refusal: 496914746,
             refusedAt: 143315155,
         },
@@ -663,6 +664,9 @@ export default
         surveyStatus: 191617794,
         surveyStartedAt: 895237475,
         surveySubmittedAt: 608273260,
+        // activityType (442362533) and surveyType (140587960) CIDs for standalone four-month surveys.
+        abridgedCovidSurvey: 408693886,
+        oralGutHealthSurvey: 193044131,
     },
 
     surveyStatus: {
