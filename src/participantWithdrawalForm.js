@@ -324,7 +324,7 @@ const showDateValidationErrors = (error, isCauseOfDeathPage = false) => {
         validationMessage.className = 'invalid-feedback d-block';
         validationMessage.style.marginTop = '10px';
         
-        const yearContainer = yearInput?.closest('.form-group');
+        const yearContainer = yearInput?.closest('.row');
         if (yearContainer) {
             yearContainer.appendChild(validationMessage);
         }
@@ -794,6 +794,11 @@ const handleResponseSubmission = async (selectedRefusalWithdrawalCheckboxes, sel
 
     let checkboxes = document.getElementsByName('options');
     checkboxes.forEach(checkbox => { if (checkbox.checked) {  selectedReasonsForWithdrawal.push(checkbox)} });
+
+    let selectedReportOfDeathOption = document.querySelector('input[name="reportOfDeathOptions"]:checked');
+    if (selectedReportOfDeathOption) {
+        selectedReasonsForWithdrawal.push(selectedReportOfDeathOption);
+    }
 
     try {
         const completeRefusalData = await processRefusalWithdrawalResponses(selectedReasonsForWithdrawal, selectedRefusalWithdrawalCheckboxes, selectedWhoRequestedRadios, source, suspendDate);
