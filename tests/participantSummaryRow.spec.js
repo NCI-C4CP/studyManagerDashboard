@@ -1337,8 +1337,8 @@ describe('four-month survey summary', () => {
   ])('renders Standalone COVID (Sunset) baseline row for status %s', (status, label, date) => {
     const participant = {
       [fieldMapping.covidFlag]: status,
-      268176409: '2025-06-01T17:00:00Z',
-      784810139: '2025-07-01T17:00:00Z',
+      [fieldMapping.covidStartDate]: '2025-06-01T17:00:00Z',
+      [fieldMapping.covidCompletedDate]: '2025-07-01T17:00:00Z',
       [fieldMapping.refusalOptions]: { [fieldMapping.refusedFutureSurveys]: fieldMapping.yes },
     };
     expect(cells(baselineCOVIDSurvey(participant))).toEqual(
