@@ -1,7 +1,7 @@
 import { setupTestSuite, createMockParticipant, trackAsyncEventHandlers, mockApi, jsonResponse, expectConsole } from './helpers.js';
 import fieldMapping from '../src/fieldToConceptIdMapping.js';
 import { setupSurveyResetToolPage, resetParticipantSurvey } from '../src/dataCorrectionsTool/surveyResetTool.js';
-import { participantState } from '../src/stateManager.js';
+import { participantState, searchState } from '../src/stateManager.js';
 import { baseAPI } from '../src/utils.js';
 
 describe('surveyResetTool', () => {
@@ -91,6 +91,7 @@ describe('surveyResetTool', () => {
                 Connect_ID: 'CONN003'
             });
             await participantState.setParticipant(participant);
+            await searchState.setSearchResults({ searchType: 'lookup', token: participant.token }, [participant]);
 
             // The reset response is a bare participant document. The follow-up data only comes from a reload.
             const followups = [{ [fieldMapping.followups.activityRound]: 'A1' }];
@@ -145,9 +146,11 @@ describe('surveyResetTool', () => {
             const statusText = document.getElementById('surveyStatusText').textContent;
             expect(statusText).toContain('Not Started');
             expect(participantState.getParticipant()).toEqual(reloadFails ? resetParticipant : { ...resetParticipant, followups });
+            expect(searchState.getSearchResults()).toBeNull();
+            expect(await searchState.getSearchMetadata()).toMatchObject({ searchType: 'lookup', token: participant.token });
             expect(document.getElementById('submitButton').disabled).toBe(true);
             if (reloadFails) {
-                expect(document.querySelector('.alert-warning')?.textContent).toContain('Saved. Reopen the participant to refresh follow-up data.');
+                expect(document.querySelector('.alert-warning')?.textContent).toContain('Saved. Follow-up information could not be loaded. Reopen the participant to refresh it.');
                 expect(document.querySelector('.alert-success')).toBeNull();
             } else {
                 expect(document.querySelector('.alert-success')?.textContent).toContain('Survey has been successfully reset!');

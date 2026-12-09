@@ -176,11 +176,11 @@ const renderSummaryContent = (participant, reports) => {
                         <tr class="row-color-roi-light">
                             ${dhq3Report(participant, reports)}
                         </tr>
+                        ${followupSummaryRows(participant)}
                         ${participant[fieldMapping.revokeHIPAA] === fieldMapping.yes ?
                             (`<tr class="row-color-enrollment-dark"> ${hipaaRevocation(participant)} </tr>`) : (``)}
                         ${participant[fieldMapping.destroyData] === fieldMapping.yes ?
                             (`<tr class="row-color-enrollment-dark"> ${dataDestroy(participant)} </tr>`): (``)}
-                        ${followupSummaryRows(participant)}
                     </tbody>
                 </table>
             </div>

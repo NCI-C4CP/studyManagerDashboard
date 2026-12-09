@@ -67,6 +67,10 @@ export const teardownTestEnvironment = () => {
   window.onload = null;
   window.onhashchange = null;
   document.body.replaceChildren();
+  document.body.removeAttribute('class');
+  document.body.removeAttribute('style');
+  document.body.scrollTop = 0;
+  document.documentElement.scrollTop = 0;
   authStub = null;
   signOutHandler = () => {};
 };
