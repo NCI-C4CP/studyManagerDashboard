@@ -348,15 +348,14 @@ const showReportOfDeathValidationError = () => {
         validationMessage.id = 'causeOfDeathValidationMessage';
         validationMessage.className = 'invalid-feedback d-block';
         validationMessage.style.marginTop = '10px';
-        validationMessage.textContent = 'Please provide a source for the report of death.';
         
         const otherContainer = otherInput?.closest('.row');
         if (otherContainer) {
             otherContainer.appendChild(validationMessage);
         }
     }
-
-    validationMessage.textContent = error;
+    
+    validationMessage.textContent = 'Please provide a source for the report of death.';
 };
 
 export const addEventMonthSelection = (month, day, year) => {
