@@ -242,41 +242,43 @@ export const renderCauseOptions = () => {
                     </div>
                 </div>
                 <br />
-                <span><b> Source of Report:​ </b></span>
-                <div class="form-check">
-                    <input class="form-check-input" type="radio" name="reportOfDeathOptions" value="Spouse/partner" 
-                    data-optionkey=${fieldMapping.spouse} id="reportOfDeathSpouse">
-                    <label class="form-check-label" for="reportOfDeathSpouse">
-                        Spouse/partner​
-                    </label>
-                </div>
-                <div class="form-check">
-                    <input class="form-check-input" type="radio" name="reportOfDeathOptions" value="Child​" 
-                    data-optionkey=${fieldMapping.child} id="reportOfDeathChild">
-                    <label class="form-check-label" for="reportOfDeathChild">
-                        Child​
-                    </label>
-                </div>
-                <div class="form-check">
-                    <input class="form-check-input" type="radio" name="reportOfDeathOptions" value="Other relative or proxy" 
-                    data-optionkey=${fieldMapping.otherRelative} id="reportOfDeathOtherRelative">
-                    <label class="form-check-label" for="reportOfDeathOtherRelative">
-                        Other relative or proxy​
-                    </label>
-                </div>
-                <div class="form-check">
-                    <input class="form-check-input" type="radio" name="reportOfDeathOptions" value="IHCS Staff" 
-                    data-optionkey=${fieldMapping.ihcsStaff} id="reportOfDeathIHCSStaff">
-                    <label class="form-check-label" for="reportOfDeathIHCSStaff">
-                        IHCS Staff​
-                    </label>
-                </div>
-                <div class="form-check">
-                    <input class="form-check-input" type="radio" name="reportOfDeathOptions" value="Other" 
-                    data-optionkey=${fieldMapping.other} id="reportOfDeathOther">
-                    <label class="form-check-label" for="reportOfDeathOther">
-                        Other
-                    </label>
+                <div class="row mb-3">
+                    <span><b> Source of Report:​ </b></span>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="reportOfDeathOptions" value="Spouse/partner" 
+                        data-optionkey=${fieldMapping.spouse} id="reportOfDeathSpouse">
+                        <label class="form-check-label" for="reportOfDeathSpouse">
+                            Spouse/partner​
+                        </label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="reportOfDeathOptions" value="Child​" 
+                        data-optionkey=${fieldMapping.child} id="reportOfDeathChild">
+                        <label class="form-check-label" for="reportOfDeathChild">
+                            Child​
+                        </label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="reportOfDeathOptions" value="Other relative or proxy" 
+                        data-optionkey=${fieldMapping.otherRelative} id="reportOfDeathOtherRelative">
+                        <label class="form-check-label" for="reportOfDeathOtherRelative">
+                            Other relative or proxy​
+                        </label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="reportOfDeathOptions" value="IHCS Staff" 
+                        data-optionkey=${fieldMapping.ihcsStaff} id="reportOfDeathIHCSStaff">
+                        <label class="form-check-label" for="reportOfDeathIHCSStaff">
+                            IHCS Staff​
+                        </label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="reportOfDeathOptions" value="Other" 
+                        data-optionkey=${fieldMapping.other} id="reportOfDeathOther">
+                        <label class="form-check-label" for="reportOfDeathOther">
+                            Other
+                        </label>
+                    </div>
                 </div>
             </div>
             <div style="display:inline-block; margin-top:20px;">
