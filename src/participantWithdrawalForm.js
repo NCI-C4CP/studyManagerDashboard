@@ -299,6 +299,11 @@ const clearDateValidationErrors = () => {
     if (validationMessage) validationMessage.remove();
 };
 
+const clearReportOfDeathValidationError = () => {
+    const validationMessage = document.getElementById('causeOfDeathValidationMessage');
+    if (validationMessage) validationMessage.remove();
+};
+
 const showDateValidationErrors = (error, isCauseOfDeathPage = false) => {
     let monthSelect, daySelect, yearInput;
     
@@ -327,6 +332,27 @@ const showDateValidationErrors = (error, isCauseOfDeathPage = false) => {
         const yearContainer = yearInput?.closest('.row');
         if (yearContainer) {
             yearContainer.appendChild(validationMessage);
+        }
+    }
+
+    validationMessage.textContent = error;
+};
+
+const showReportOfDeathValidationError = () => {
+    let otherInput;
+    otherInput = document.getElementById('reportOfDeathOther');
+
+    let validationMessage = document.getElementById('causeOfDeathValidationMessage');
+    if (!validationMessage) {
+        validationMessage = document.createElement('div');
+        validationMessage.id = 'causeOfDeathValidationMessage';
+        validationMessage.className = 'invalid-feedback d-block';
+        validationMessage.style.marginTop = '10px';
+        validationMessage.textContent = 'Please provide a source for the report of death.';
+        
+        const otherContainer = otherInput?.closest('.row');
+        if (otherContainer) {
+            otherContainer.appendChild(validationMessage);
         }
     }
 
@@ -773,13 +799,24 @@ export const causeOfDeathPage = (selectedRefusalWithdrawalCheckboxes) => {
         const causeOfDeathYear = document.getElementById('causeOfDeathYear').value;
         
         // Validate the cause of death date
+        let error = false;
         const dateValidation = validateDate(causeOfDeathMonth, causeOfDeathDay, causeOfDeathYear, 'causeOfDeath', true);
         if (!dateValidation.isValid) {
             showDateValidationErrors(dateValidation.error, true); // true -> cause of death page
-            return;
+            error = true;
+        } else {
+            clearDateValidationErrors();
         }
 
-        clearDateValidationErrors();
+        let selectedReportOfDeathOption = document.querySelector('input[name="reportOfDeathOptions"]:checked');
+        if (!selectedReportOfDeathOption) {
+            showReportOfDeathValidationError();
+            error = true;
+        } else {
+            clearReportOfDeathValidationError();
+        }
+
+        if (error) return;
         
         const suspendDate = causeOfDeathMonth +'/'+ causeOfDeathDay +'/'+ causeOfDeathYear
         await handleResponseSubmission(selectedRefusalWithdrawalCheckboxes, [], source, suspendDate)
