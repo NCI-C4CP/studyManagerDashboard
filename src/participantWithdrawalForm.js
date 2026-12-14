@@ -1,5 +1,5 @@
 import fieldMapping from './fieldToConceptIdMapping.js';
-import { showAnimation, hideAnimation, baseAPI, getIdToken, escapeHTML, triggerNotificationBanner } from './utils.js';
+import { showAnimation, hideAnimation, baseAPI, getIdToken, getParticipantByToken, escapeHTML, notifyParticipantUpdate, isCollectionActivity, getFirstSscRound } from './utils.js';
 import { participantState, uiState, invalidateSearchResultsCache } from './stateManager.js';
 import { renderRefusalOptions, renderCauseOptions } from './participantWithdrawalRender.js';
 import { activateTab, loadTabContent, updateHashForTab } from './participantTabs.js';
@@ -11,16 +11,18 @@ export const renderWithdrawalForm = () => {
     const currentFollowup = participant?.followups?.find((activity) => {
         const eligibilityStart = Date.parse(activity[fieldMapping.followups.eligibilityStartAt]);
         const eligibilityEnd = Date.parse(activity[fieldMapping.followups.eligibilityEndAt]);
-        return Number.isFinite(eligibilityStart)
+        return isCollectionActivity(activity) && Number.isFinite(eligibilityStart)
             && Number.isFinite(eligibilityEnd)
             && eligibilityStart <= currentTime
             && currentTime <= eligibilityEnd;
-    }) || (participant?.followup?.eligible ? participant.followup : null);
+    }) || (participant?.followup?.eligible && isCollectionActivity(participant.followup) ? participant.followup : null);
     const baselineActivitiesDisabled = Boolean(currentFollowup);
     const baselineCheckboxDisabledAttribute = baselineActivitiesDisabled ? 'disabled' : '';
     const baselineDisabledLabelClass = baselineActivitiesDisabled ? 'text-grayed-out' : '';
     const currentActivityRound = currentFollowup?.[fieldMapping.followups.activityRound];
-    const currentRoundSpecimenConcepts = fieldMapping.currentRoundCollection[currentActivityRound];
+    const isFirstSsc = currentFollowup?.[fieldMapping.followups.activityType] === fieldMapping.followups.SSC
+        && currentActivityRound === getFirstSscRound(participant);
+    const currentRoundSpecimenConcepts = isFirstSsc ? fieldMapping.currentRoundCollection.firstSsc : null;
     const currentRoundSpecimenOption = baselineActivitiesDisabled && currentRoundSpecimenConcepts
         ? `
                             <input class="form-check-input" name="options" type="checkbox"
@@ -297,6 +299,11 @@ const clearDateValidationErrors = () => {
     if (validationMessage) validationMessage.remove();
 };
 
+const clearReportOfDeathValidationError = () => {
+    const validationMessage = document.getElementById('causeOfDeathValidationMessage');
+    if (validationMessage) validationMessage.remove();
+};
+
 const showDateValidationErrors = (error, isCauseOfDeathPage = false) => {
     let monthSelect, daySelect, yearInput;
     
@@ -322,13 +329,33 @@ const showDateValidationErrors = (error, isCauseOfDeathPage = false) => {
         validationMessage.className = 'invalid-feedback d-block';
         validationMessage.style.marginTop = '10px';
         
-        const yearContainer = yearInput?.closest('.form-group');
+        const yearContainer = yearInput?.closest('.row');
         if (yearContainer) {
             yearContainer.appendChild(validationMessage);
         }
     }
 
     validationMessage.textContent = error;
+};
+
+const showReportOfDeathValidationError = () => {
+    let otherInput;
+    otherInput = document.getElementById('reportOfDeathOther');
+
+    let validationMessage = document.getElementById('causeOfDeathValidationMessage');
+    if (!validationMessage) {
+        validationMessage = document.createElement('div');
+        validationMessage.id = 'causeOfDeathValidationMessage';
+        validationMessage.className = 'invalid-feedback d-block';
+        validationMessage.style.marginTop = '10px';
+        
+        const otherContainer = otherInput?.closest('.row');
+        if (otherContainer) {
+            otherContainer.appendChild(validationMessage);
+        }
+    }
+    
+    validationMessage.textContent = 'Please provide a source for the report of death.';
 };
 
 export const addEventMonthSelection = (month, day, year) => {
@@ -771,13 +798,24 @@ export const causeOfDeathPage = (selectedRefusalWithdrawalCheckboxes) => {
         const causeOfDeathYear = document.getElementById('causeOfDeathYear').value;
         
         // Validate the cause of death date
+        let error = false;
         const dateValidation = validateDate(causeOfDeathMonth, causeOfDeathDay, causeOfDeathYear, 'causeOfDeath', true);
         if (!dateValidation.isValid) {
             showDateValidationErrors(dateValidation.error, true); // true -> cause of death page
-            return;
+            error = true;
+        } else {
+            clearDateValidationErrors();
         }
 
-        clearDateValidationErrors();
+        let selectedReportOfDeathOption = document.querySelector('input[name="reportOfDeathOptions"]:checked');
+        if (!selectedReportOfDeathOption) {
+            showReportOfDeathValidationError();
+            error = true;
+        } else {
+            clearReportOfDeathValidationError();
+        }
+
+        if (error) return;
         
         const suspendDate = causeOfDeathMonth +'/'+ causeOfDeathDay +'/'+ causeOfDeathYear
         await handleResponseSubmission(selectedRefusalWithdrawalCheckboxes, [], source, suspendDate)
@@ -793,14 +831,19 @@ const handleResponseSubmission = async (selectedRefusalWithdrawalCheckboxes, sel
     let checkboxes = document.getElementsByName('options');
     checkboxes.forEach(checkbox => { if (checkbox.checked) {  selectedReasonsForWithdrawal.push(checkbox)} });
 
+    let selectedReportOfDeathOption = document.querySelector('input[name="reportOfDeathOptions"]:checked');
+    if (selectedReportOfDeathOption) {
+        selectedReasonsForWithdrawal.push(selectedReportOfDeathOption);
+    }
+
     try {
         const completeRefusalData = await processRefusalWithdrawalResponses(selectedReasonsForWithdrawal, selectedRefusalWithdrawalCheckboxes, selectedWhoRequestedRadios, source, suspendDate);
         const updatedParticipant = await sendRefusalWithdrawalResponses(completeRefusalData);
         if (!updatedParticipant) {
             return;
         }
-        triggerNotificationBanner('Withdrawal processed successfully.', 'success');
         await navigateToParticipantSummary(updatedParticipant);
+        notifyParticipantUpdate(updatedParticipant, 'Withdrawal processed successfully.');
 
     } catch (error) {
         console.error('Error in handleResponseSubmission():', error);
@@ -1098,31 +1141,21 @@ async function sendRefusalWithdrawalResponses(sendRefusalData) {
             }
         });
 
-        if (response.status !== 200) {
+        const responseJSON = await response.json().catch(() => null);
+        if (!response.ok || response.status !== 200 || (responseJSON?.code !== undefined && responseJSON.code !== 200)) {
             throw new Error('Error updating participant data');
         }
-        
-        const participantResponse = await fetch(`${baseAPI}/dashboard?api=getFilteredParticipants&token=${sendRefusalData['token']}`, {
-            method: 'GET',
-            headers: {
-                Authorization: "Bearer " + idToken,
-                "Content-Type": "application/json"
-            }
-        });
-        
-        const participantJSON = await participantResponse.json();
 
-        if (participantJSON.code !== 200) {
-            console.error('Error:', participantJSON.code + ": " + participantJSON.message || 'No error message provided');
-            throw new Error(`Error fetching participant data: ${participantJSON.message || 'Unknown error'}`);
-        } else if (participantJSON.data.length !==1) {
-            throw new Error(`Found ${participantJSON.data.length} participants. Expected one.`);
-        }
-
-        const refreshedParticipant = participantJSON.data[0];
-        // Invalidate cached search rows but keep metadata so a fresh fetch runs on return to results
+        // Invalidate cached search rows after the write succeeds so stale rows aren't kept if refresh fails
         invalidateSearchResultsCache();
-        return refreshedParticipant;
+
+        try {
+            return await getParticipantByToken(sendRefusalData['token']);
+        } catch (refreshError) {
+            console.error('Error refreshing participant in sendRefusalWithdrawalResponses:', refreshError);
+            alert('The refusal/withdrawal was saved, but refreshing the participant information failed. Participant data displayed may be stale.');
+            return null;
+        }
 
     } catch (error) {
         console.error('Error in sendRefusalWithdrawalResponses:', error);

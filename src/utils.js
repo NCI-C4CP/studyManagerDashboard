@@ -1,5 +1,6 @@
 import en from "../i18n/en.js";
 import es from "../i18n/es.js";
+import fieldMapping from './fieldToConceptIdMapping.js';
 import { nameToKeyObj } from './idsToName.js';
 import { participantState, searchState, uiState } from './stateManager.js';
 
@@ -723,6 +724,70 @@ export const getParticipantByToken = async (participantToken) => {
     }
 
     return responseObj.data[0];
+};
+
+/**
+ * Reload a participant with follow-up data after an action returned the bare participant document.
+ * Falls back to the given participant if the reload fails, so a completed action is not reported as failed.
+ * @param {object} participant Participant document returned by the action.
+ * @returns {Promise<object>} Reloaded participant, or action-response fields without stale follow-ups.
+ */
+export const reloadParticipantWithFollowups = async (participant) => {
+    try {
+        return await getParticipantByToken(participant?.token);
+    } catch (error) {
+        console.error('Unable to reload follow-up data. Using the action response.', error);
+        if (!participant) return participant;
+        const updatedParticipant = { ...participant };
+        delete updatedParticipant.followups;
+        return updatedParticipant;
+    }
+};
+
+export const PARTICIPANT_REFRESH_WARNING = 'Saved. Follow-up information could not be loaded. Reopen the participant to refresh it.';
+
+// An empty array is a confirmed lookup; a missing array means enrichment was unavailable.
+export const notifyParticipantUpdate = (participant, successMessage, timeout) => {
+    const followupsLoaded = Array.isArray(participant?.followups);
+    triggerNotificationBanner(
+        followupsLoaded ? successMessage : PARTICIPANT_REFRESH_WARNING,
+        followupsLoaded ? 'success' : 'warning',
+        timeout,
+    );
+};
+
+/**
+ * Returns true for specimen-collection follow-up activities (SSC / ABC),
+ * excluding standalone survey activities such as Abridged COVID and Oral & Gut Health.
+ */
+export const isCollectionActivity = (activity) => [
+    fieldMapping.followups.SSC,
+    fieldMapping.followups.ABC,
+].includes(activity?.[fieldMapping.followups.activityType]);
+
+const parseActivityRoundNumber = (round) => (
+    typeof round === 'string' && /^A[1-9]\d*$/.test(round)
+        ? Number.parseInt(round.slice(1), 10)
+        : null
+);
+
+/**
+ * Returns the round ID (e.g. 'A1', 'A3') of the participant's first SSC activity.
+ * The first-SSC refusal CID (496914746 / 143315155) lives under `currentRoundCollection.firstSsc`,
+ * but now that 4-month surveys share the A# sequence a participant's first SSC may be A2 or A3.
+ */
+export const getFirstSscRound = (participant) => {
+    const { activityType, activityRound, SSC } = fieldMapping.followups;
+    if (Array.isArray(participant?.followups)) {
+        const firstSsc = [...participant.followups]
+            .filter(activity => activity?.[activityType] === SSC && parseActivityRoundNumber(activity[activityRound]) !== null)
+            .sort((a, b) => parseActivityRoundNumber(a[activityRound]) - parseActivityRoundNumber(b[activityRound]))[0];
+        return firstSsc?.[activityRound] || null;
+    }
+    if (participant?.followup?.[activityType] === SSC && participant.followup[activityRound] === 'A1') {
+        return 'A1';
+    }
+    return null;
 };
 
 // Ensure that the date is a valid ISO 8601 string

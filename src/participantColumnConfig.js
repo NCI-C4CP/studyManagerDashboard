@@ -172,7 +172,6 @@ const baseBubbleCategories = [
       field(fieldMapping.bloodUrineSurveyFlag, 'Flag Blood/Ur Surv'),
       field(fieldMapping.mouthwashSurveyFlag, 'Flag MW Surv'),
       field(fieldMapping.menstrualFlag, 'Flag Mens Surv'),
-      field(fieldMapping.covidFlag, 'Flag COV Surv'),
       field(fieldMapping.promisSurveyFlag, 'Flag 3-mo PROMIS Surv'),
       field(fieldMapping.dhqSurveyStatus, 'Flag 6-mo DHQ3 Surv'),
       field(fieldMapping.dietScreenerSurveyStatus, 'Diet Screener Survey Flag'),
