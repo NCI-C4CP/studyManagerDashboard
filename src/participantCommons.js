@@ -184,7 +184,7 @@ export const getActiveColumns = () => {
 
     const normalized = normalizeColumnArray(activeColumns);
     // Ensure we always return an array (normalizeColumnArray might return undefined for non-arrays)
-    return Array.isArray(normalized) ? normalized : defaultColumnKeys;
+    return Array.isArray(normalized) ? normalized.filter(key => key !== fieldMapping.covidFlag) : defaultColumnKeys;
 };
 
 const renderBubbleButton = (buttonKey, buttonLabel) => {    

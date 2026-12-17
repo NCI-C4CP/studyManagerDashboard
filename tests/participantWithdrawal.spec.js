@@ -110,9 +110,10 @@ describe('participantWithdrawal', () => {
 
     it('shows the selected A1 site specimen collection refusal', async () => {
         const participant = createMockParticipant('a1-refusal-uid', {
+            followups: [{ [fieldMapping.followups.activityType]: fieldMapping.followups.SSC, [fieldMapping.followups.activityRound]: 'A1' }],
             [fieldMapping.participationStatus]: fieldMapping.refusedSome,
             [fieldMapping.refusalOptions]: {
-                [fieldMapping.currentRoundCollection.A1.refusal]: fieldMapping.yes,
+                [fieldMapping.currentRoundCollection.firstSsc.refusal]: fieldMapping.yes,
             },
         });
         await participantState.setParticipant(participant);
@@ -122,6 +123,42 @@ describe('participantWithdrawal', () => {
         const alertPlaceholder = document.getElementById('alert_placeholder');
         expect(alertPlaceholder.innerHTML)
             .toContain('A1 Round of Site Specimen Collection');
+    });
+
+    it('displays the actual SSC round (A3) for stored first-SSC refusal when 4-month surveys precede SSC', async () => {
+        const f = fieldMapping.followups;
+        const participant = createMockParticipant('a3-refusal-uid', {
+            followups: [
+                { [f.activityType]: f.oralGutHealthSurvey, [f.activityRound]: 'A1' },
+                { [f.activityType]: f.abridgedCovidSurvey, [f.activityRound]: 'A2' },
+                { [f.activityType]: f.SSC, [f.activityRound]: 'A3' },
+            ],
+            [fieldMapping.participationStatus]: fieldMapping.refusedSome,
+            [fieldMapping.refusalOptions]: {
+                [fieldMapping.currentRoundCollection.firstSsc.refusal]: fieldMapping.yes,
+            },
+        });
+        await participantState.setParticipant(participant);
+        await renderParticipantWithdrawal(participant);
+        await waitForAsyncTasks();
+
+        expect(document.getElementById('alert_placeholder').innerHTML)
+            .toContain('A3 Round of Site Specimen Collection');
+    });
+
+    it('falls back to a round-agnostic first-SSC label when followups history is absent', async () => {
+        const participant = createMockParticipant('missing-followups-refusal-uid', {
+            [fieldMapping.participationStatus]: fieldMapping.refusedSome,
+            [fieldMapping.refusalOptions]: {
+                [fieldMapping.currentRoundCollection.firstSsc.refusal]: fieldMapping.yes,
+            },
+        });
+        await participantState.setParticipant(participant);
+        await renderParticipantWithdrawal(participant);
+        await waitForAsyncTasks();
+
+        expect(document.getElementById('alert_placeholder').innerHTML)
+            .toContain('First Round of Site Specimen Collection');
     });
 
     it('shows suspended contact alert', async () => {
